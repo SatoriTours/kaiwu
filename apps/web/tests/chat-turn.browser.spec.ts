@@ -580,7 +580,7 @@ test.describe("Chat turn and result actions", () => {
     await expect(assistantMsg.locator(".assistant-summary-markdown")).toBeVisible();
     await expect(assistantMsg.locator(".message-stack")).toBeVisible();
     await expect(assistantMsg.locator(".message-meta")).toHaveCount(0);
-    const info=assistantMsg.locator(".reply-info");await info.locator("summary").click();await expect(info).toContainText("任务 Agent");await info.locator("summary").click();
+    const info=assistantMsg.locator(".reply-info");await expect(info).toBeHidden();
     await expect(assistantMsg.locator(".verification-brief")).toBeVisible();
     const user = page.locator(".message.user").last();
     const userBox = await user.locator(".text").boundingBox();
@@ -606,6 +606,9 @@ test.describe("Chat turn and result actions", () => {
     await page.keyboard.press("Enter");
     expect(await details.getAttribute("open")).not.toBeNull();
     await expect(assistantMsg.locator(".assistant-turn-body")).toBeVisible();
+
+    await expect(info).toBeVisible();
+    await expect(info).toContainText("任务 Agent");
 
     // Verify structured plan, results, and checks exist in body
     await expect(assistantMsg.locator(".plan-list")).toBeVisible();

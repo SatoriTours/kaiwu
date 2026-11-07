@@ -1668,3 +1668,49 @@ test('opaque preview pointer: native click follows parent scroll without pressin
     }
   }
 });
+
+for (const width of [1440,390]) for (const scheme of ['light','dark'] as const) {
+ test(`activity line toggles its only disclosure at ${width}px ${scheme}`,async({page})=>{
+  await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:scheme});
+  const headers={Origin:'http://127.0.0.1:17331','X-Kaiwu-Client':'web'};
+  expect((await page.request.post('/api/login',{headers,data:{token:'kaiwu-browser-test-token-00000000'}})).ok()).toBe(true);
+  let state=(await(await page.request.get('/api/snapshot')).json()).state;
+  if(!Object.keys(state.projects).length){
+   const created=await page.request.post('/api/commands',{headers,data:{type:'add_project',operationId:'activity-project',revision:state.revision,name:'状态展开验收',path:readFileSync(resolve('../../.superpowers/sdd/2026-10-11-web-service/browser-project.txt'),'utf8')}});
+   expect(created.ok(),await created.text()).toBe(true);
+   state=(await(await page.request.get('/api/snapshot')).json()).state;
+  }
+  const project=Object.values(state.projects)[0] as any;
+  let tools:any[]=[];
+  const transform=(data:any)=>{const c=data.state?.conversations[project.conversationId];if(!c)return;
+   c.runState='running';c.rounds=[{id:'activity-user',phase:'running',startedAt:'2026-11-07T11:00:00Z',tools}];
+   c.messages=[{id:'activity-user',role:'user',text:'检查工作区',delivery:'complete'},
+    {id:'activity-answer',role:'assistant',text:"I'll first check the workspace state.",delivery:'complete'}];
+  };
+  probeFor(page).transform=transform;
+  await page.route('**/api/snapshot',async route=>{const response=await route.fetch(),data=await response.json();transform(data);await route.fulfill({response,json:data})});
+  await page.goto('/projects/'+project.id);await openChat(page);
+  const reply=page.locator('.message.assistant').last(),details=reply.locator('.assistant-turn-details');
+  // Even before the first tool arrives, the activity line is the disclosure.
+  await expect(details.locator(':scope > summary')).toHaveText('正在回复…');
+  await expect(details).not.toHaveAttribute('open','');
+  tools=[{id:'activity-tool',name:'bash',input:'git status --short',result:'working tree clean'}];
+  await page.reload();await openChat(page);
+  const toggle=details.locator(':scope > summary');
+  await expect(toggle).toHaveText('正在开发…');
+  await expect(reply.getByText('执行详情',{exact:true})).toHaveCount(0);
+  await expect(reply.getByLabel('本轮信息',{exact:true})).toHaveCount(0);
+  expect(await reply.locator('.reply-footer').evaluate(el=>getComputedStyle(el).borderTopWidth)).toBe('0px');
+  const writes=()=>probeFor(page).calls.filter(v=>v.method==='commands').length;
+  const before=writes();await toggle.click();await expect(reply.locator('.tools-details')).toBeVisible();
+  await expect(reply.locator('.reply-info')).toContainText('项目 Agent');
+  await reply.screenshot({path:(process.env.KAIWU_BROWSER_ARTIFACTS||'/tmp')+`/activity-${width}-${scheme}-open.png`});
+  await toggle.click();await expect(reply.locator('.assistant-turn-body')).toBeHidden();
+  await toggle.focus();await page.keyboard.press('Enter');await expect(details).toHaveAttribute('open','');
+  await page.keyboard.press('Space');await expect(details).not.toHaveAttribute('open','');
+  expect(writes()).toBe(before);
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await reply.screenshot({path:(process.env.KAIWU_BROWSER_ARTIFACTS||'/tmp')+`/activity-${width}-${scheme}.png`});
+ });
+}

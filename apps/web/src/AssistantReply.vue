@@ -170,17 +170,13 @@ function onPreviewClick() {
         <small>结果链接</small>
         <a v-for="url in links" :key="url" :href="url" target="_blank" rel="noopener noreferrer">{{ url }}</a>
       </div>
-      <div v-if="loading" class="pending-line" role="status">
-        <span class="turn-spinner" aria-hidden="true"></span>
-        {{ roundTools.length || report ? '正在开发…' : '正在回复…' }}
-      </div>
       <p v-if="report?.checks?.length" class="verification-brief">
         {{ report.checks.length }} 项检查 · {{ evidencedChecks }} 项有执行依据
       </p>
       <p v-if="missingChecks" class="verification-warning">{{ missingChecks }} 项缺少本轮依据，待核实</p>
-      <div v-if="hasDetails || currentResult || historical || round" class="reply-footer">
-    <details v-if="hasDetails" class="assistant-turn-details">
-      <summary class="assistant-turn-summary" aria-label="执行详情"><span>执行详情</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m7 10 5 5 5-5"/></svg></summary>
+      <div v-if="loading || hasDetails || currentResult || historical || round" class="reply-footer">
+    <details v-if="loading || hasDetails || round" class="assistant-turn-details">
+      <summary class="assistant-turn-summary" :class="{'pending-line':loading}"><span v-if="loading" class="turn-spinner" aria-hidden="true"></span><span :role="loading ? 'status' : undefined">{{ loading ? (roundTools.length || report ? '正在开发…' : '正在回复…') : '执行详情' }}</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m7 10 5 5 5-5"/></svg></summary>
       <div class="assistant-turn-body">
         <!-- 1. Report details (if round.report exists) -->
         <div v-if="report" class="round-report-section">
@@ -267,7 +263,7 @@ function onPreviewClick() {
         <!-- 4. Report error if any -->
         <p v-if="round?.reportError" class="check-missing" role="status">{{ round.reportError }}</p>
 
-
+      <dl v-if="round" class="reply-info"><dt>执行端</dt><dd>pi · {{task?'任务':'项目'}} Agent</dd><dt>时间</dt><dd>{{new Date(round.startedAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}}</dd><dt>轮次</dt><dd>{{round.id}}</dd><dt v-if="conversation">会话</dt><dd v-if="conversation">{{conversation.sessionId}}</dd></dl>
       </div>
     </details>
 
@@ -298,10 +294,6 @@ function onPreviewClick() {
         </div>
       </template>
     </div>
-    <details v-if="round" class="reply-info">
-      <summary aria-label="本轮信息" title="本轮信息"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></summary>
-      <dl><dt>执行端</dt><dd>pi · {{task?'任务':'项目'}} Agent</dd><dt>时间</dt><dd>{{new Date(round.startedAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}}</dd><dt>轮次</dt><dd>{{round.id}}</dd><dt v-if="conversation">会话</dt><dd v-if="conversation">{{conversation.sessionId}}</dd></dl>
-    </details>
     <div v-if="historical" class="historical-result-actions">
       <button type="button" class="compact-btn" :aria-expanded="historicalResultVisible" @click="historicalResultVisible = !historicalResultVisible">查看结果</button>
     </div>

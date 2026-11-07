@@ -108,3 +108,5 @@ Web 深色模式已在本地实现：默认跟随系统并实时切换，可手�
 项目仍在开发中，当前优先打磨 **Web + pi** 的任务流程。桌面端（Windows / macOS / Linux，Nim + Leaf）与 Android（Kotlin / KMP / Compose）仍是目标，目前尚未提供原生客户端；Codex、自动多 Agent 编排和真实自动交付尚未开放。
 
 欢迎通过 [Issues](https://github.com/SatoriTours/kaiwu/issues) 交流问题与建议。**许可证尚未确定**，公开仓库不代表已授予使用、修改或分发许可。
+
+- 2026-11-07 本地UI增量：聊天“正在开发／回复”行直接展开／收起执行过程，去掉重复入口、外部分隔线和省略号；完成结果操作保留。前端单元／构建及11项相关浏览器通过；用户已授权提交交付，实际部署以入口修订号为准。见[聊天状态记录](docs/development/web-chat-quiet-status-verification.md)。

@@ -23,13 +23,13 @@
 .chat .message-status{display:flex;flex-wrap:wrap;gap:8px;font-size:9px;line-height:1.6;color:var(--muted);margin-top:6px;padding:0 2px}
 .chat .verification-brief,.chat .verification-warning{margin-top:9px;font-size:11px;line-height:1.8;letter-spacing:0;color:var(--muted)}
 .chat .verification-warning{margin-top:3px;color:var(--theme-warning,#947d50)}
-.chat .reply-footer{position:relative;margin-top:12px;padding-top:6px;border-top:1px solid var(--border);min-height:36px}
+.chat .reply-footer{position:relative;margin-top:8px;padding-top:0;border:0;min-height:30px}
 .chat .assistant-turn-container{display:block}
 .chat .assistant-turn-summary{display:flex;font-size:12px;color:var(--muted);line-height:20px;min-height:30px;align-items:center;gap:4px;max-width:fit-content}
 .chat .assistant-turn-summary svg{display:block;width:14px;height:14px;flex:0 0 14px;transition:transform .15s}
 .chat .assistant-turn-details[open]>.assistant-turn-summary svg{transform:rotate(180deg)}
 .chat .assistant-turn-body{margin-top:8px;padding-top:8px;max-height:none;overflow:visible}
-.chat .turn-result-actions,.chat .historical-result-actions{position:absolute;right:28px;top:6px;margin:0;padding:0;border:0}
+.chat .turn-result-actions,.chat .historical-result-actions{position:absolute;right:0;top:0;margin:0;padding:0;border:0}
 .chat .result-action-row,.chat .completed-compact-actions{gap:7px;flex-wrap:wrap;justify-content:flex-end}
 .chat .turn-result-actions button,.chat .historical-result-actions button{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:30px;padding:3px 5px;border:0;border-radius:5px;font-size:12px;font-weight:400;line-height:20px;color:var(--muted);background:transparent;box-shadow:none;white-space:nowrap}
 .chat .turn-result-actions button:hover{background:var(--theme-hover,#edf2e9);color:var(--ink)}
@@ -51,7 +51,9 @@
 .chat .editor .model-picker{margin-left:auto;min-width:0;flex:0 1 auto}
 .chat .editor .row{justify-content:flex-start;gap:5px;margin-top:6px}.chat .editor .row>button:not(#send):not(.model-picker){display:inline-flex;align-items:center;justify-content:center;width:27px;height:28px;min-height:28px;border:0;padding:0;background:transparent;color:var(--muted)}
 .chat .preview-toggle svg{width:14px;height:14px}.chat .editor #send{border:0;border-radius:7px}
-@media(max-width:600px){.chat .messages{padding:20px 18px}.chat .message.user .message-stack{max-width:86%}.chat .message.user .text{padding:6px 12px}.chat .assistant-turn-summary,.chat .turn-result-actions button,.chat .historical-result-actions button{min-height:32px}.chat .reply-footer{min-height:38px}.chat .composer{padding:9px 12px 12px}.chat .chat-head{padding:8px 12px}.chat .chat-actions{order:3;width:100%;justify-content:flex-end}}
+@media(max-width:600px){.chat .messages{padding:20px 18px}.chat .message.user .message-stack{max-width:86%}.chat .message.user .text{padding:6px 12px}.chat .assistant-turn-summary,.chat .turn-result-actions button,.chat .historical-result-actions button{min-height:32px}.chat .reply-footer{min-height:32px}.chat .composer{padding:9px 12px 12px}.chat .chat-head{padding:8px 12px}.chat .chat-actions{order:3;width:100%;justify-content:flex-end}}
 @media(prefers-reduced-motion:reduce){.chat .turn-spinner{animation:none}.chat .assistant-turn-summary svg{transition:none}}
 
-.chat .reply-info{position:absolute;right:0;top:6px}.chat .reply-info>summary{display:flex;align-items:center;justify-content:center;list-style:none;cursor:pointer;width:26px;min-height:30px;color:var(--muted);border-radius:5px}.chat .reply-info>summary::-webkit-details-marker{display:none}.chat .reply-info svg{display:block;width:16px;height:16px}.chat .reply-info dl{position:relative;z-index:1;display:grid;grid-template-columns:40px minmax(0,1fr);gap:5px 10px;width:min(300px,calc(100vw - 55px));background:var(--theme-surface,#fff);border:1px solid var(--border);border-radius:8px;padding:12px;margin:4px 0 0;box-shadow:0 4px 18px var(--theme-shadow,#17203220);font-size:11px}.chat .reply-info[open]{width:min(300px,calc(100vw - 55px))}.chat .reply-info>summary{margin-left:auto}.chat .reply-info dt{color:var(--muted)}.chat .reply-info dd{margin:0;overflow-wrap:anywhere}
+.chat .assistant-turn-summary.pending-line{margin-top:0;font-size:12px}
+.chat .reply-info{display:grid;grid-template-columns:40px minmax(0,1fr);gap:5px 10px;margin:12px 0 0;font-size:11px}
+.chat .reply-info dt{color:var(--muted)}.chat .reply-info dd{margin:0;overflow-wrap:anywhere}
