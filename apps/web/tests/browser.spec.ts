@@ -676,8 +676,8 @@ test("Markdown messages render safely and copy code on HTTP without the clipboar
   const reply = page.locator(".message.assistant").last();
   await expect(reply.getByRole("heading", { name: "格式验收" })).toBeVisible();
   await expect(reply.locator("table td").first()).toHaveText("API");
-  await expect(reply.locator("blockquote")).toHaveText("引用内容");
-  await expect(reply.locator('input[type="checkbox"]:checked')).toBeDisabled();
+  await expect(reply.locator(".assistant-summary-markdown blockquote")).toHaveText("引用内容");
+  await expect(reply.locator('.assistant-summary-markdown input[type="checkbox"]:checked')).toBeDisabled();
   await expect(reply.locator("pre code").first()).toHaveText(source);
   await expect(reply.locator("pre code .hljs-keyword").first()).toBeVisible();
   await expect(reply.locator("pre code").nth(1)).toHaveText(
@@ -792,10 +792,10 @@ test("WebSocket updates render an unfinished code fence before the reply ends", 
   await clickInView(page, page.locator("#send"));
   const reply = page.locator(".message.assistant").last();
   await expect(reply.getByRole("heading", { name: "流式格式" })).toBeVisible();
-  await expect(reply.locator("pre code")).toContainText("package main");
+  await expect(reply.locator(".assistant-summary-markdown pre code")).toContainText("package main");
   await expect(reply.locator(".pending-line")).toContainText("正在回复");
-  await expect(reply.locator("strong").last()).toHaveText("完成");
-  await expect(reply.locator("pre code")).toContainText('println("ready")');
+  await expect(reply.locator(".assistant-summary-markdown strong").last()).toHaveText("完成");
+  await expect(reply.locator(".assistant-summary-markdown pre code")).toContainText('println("ready")');
   await expect(reply.locator(".pending-line")).toHaveCount(0);
 });
 

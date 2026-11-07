@@ -176,7 +176,7 @@ function onPreviewClick() {
       <p v-if="missingChecks" class="verification-warning">{{ missingChecks }} 项缺少本轮依据，待核实</p>
       <div v-if="loading || hasDetails || currentResult || historical || round" class="reply-footer">
     <details v-if="loading || hasDetails || round" class="assistant-turn-details">
-      <summary class="assistant-turn-summary" :class="{'pending-line':loading}"><span v-if="loading" class="turn-spinner" aria-hidden="true"></span><span :role="loading ? 'status' : undefined">{{ loading ? (roundTools.length || report ? '正在开发…' : '正在回复…') : '执行详情' }}</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m7 10 5 5 5-5"/></svg></summary>
+      <summary class="assistant-turn-summary" :aria-label="loading ? undefined : '执行详情'" :class="{'pending-line':loading}"><span v-if="loading" class="turn-spinner" aria-hidden="true"></span><span :role="loading ? 'status' : undefined">{{ loading ? (roundTools.length || report ? '正在开发…' : '正在回复…') : '执行详情' }}</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m7 10 5 5 5-5"/></svg></summary>
       <div class="assistant-turn-body">
         <!-- 1. Report details (if round.report exists) -->
         <div v-if="report" class="round-report-section">
