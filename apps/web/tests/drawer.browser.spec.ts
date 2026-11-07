@@ -175,7 +175,10 @@ test('compact composer and uncluttered sender labels work in project and task ch
     await expect(page.locator('#messages .message.user .message-meta strong')).toHaveCount(0);
     await expect(page.locator('#messages .message-avatar')).toHaveCount(0);
     await expect(page.locator('#messages .message.assistant .message-meta strong')).toHaveCount(0);
-    const info=page.locator('.reply-info');await info.locator('summary').click();await expect(info).toContainText('pi · '+(mode==='project'?'项目':'任务')+' Agent');await info.locator('summary').click();
+    const info=page.locator('.reply-info'),toggle=page.locator('.assistant-turn-summary');
+    await expect(info).toBeHidden();await toggle.click();
+    await expect(info).toBeVisible();await expect(info).toContainText('pi · '+(mode==='project'?'项目':'任务')+' Agent');
+    await toggle.click();await expect(info).toBeHidden();
     await expect(page.locator('#messages .message.user .message-status')).toContainText('已发送');
     await expect(page.locator('#messages .message.user')).toHaveAttribute('aria-label', '我的消息');
     await shot(page, 'compact-' + mode);
