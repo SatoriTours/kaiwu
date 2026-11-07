@@ -1670,11 +1670,20 @@ test('opaque preview pointer: native click follows parent scroll without pressin
 });
 
 for (const width of [1440,390]) for (const scheme of ['light','dark'] as const) {
- test(`activity line toggles its only disclosure at ${width}px ${scheme}`,async({page})=>{
+ test(`activity line toggles its only disclosure at ${width}px ${scheme}`,async({page,context})=>{
   await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:scheme});
   const headers={Origin:'http://127.0.0.1:17331','X-Kaiwu-Client':'web'};
-  expect((await page.request.post('/api/login',{headers,data:{token:'kaiwu-browser-test-token-00000000'}})).ok()).toBe(true);
-  let state=(await(await page.request.get('/api/snapshot')).json()).state;
+  // Reuse this fixture's session; do not consume a fresh login for every viewport.
+  if(startCookies.length) await context.addCookies(startCookies);
+  let snapshot=await page.request.get('/api/snapshot');
+  if(snapshot.status()===401){
+   const login=await page.request.post('/api/login',{headers,data:{token:'kaiwu-browser-test-token-00000000'}});
+   expect(login.ok(),await login.text()).toBe(true);
+   startCookies=await context.cookies();
+   snapshot=await page.request.get('/api/snapshot');
+  }
+  expect(snapshot.ok()).toBe(true);
+  let state=(await snapshot.json()).state;
   if(!Object.keys(state.projects).length){
    const created=await page.request.post('/api/commands',{headers,data:{type:'add_project',operationId:'activity-project',revision:state.revision,name:'状态展开验收',path:readFileSync(resolve('../../.superpowers/sdd/2026-10-11-web-service/browser-project.txt'),'utf8')}});
    expect(created.ok(),await created.text()).toBe(true);
