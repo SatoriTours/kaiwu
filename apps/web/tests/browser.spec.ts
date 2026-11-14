@@ -354,12 +354,9 @@ test('opening conversations shows latest messages without interrupting manual re
 
 test("Enter sends once, Shift+Enter adds a newline, and IME confirmation preserves the draft", async ({
   page,
+  context,
 }) => {
-  await page.goto("/");
-  await page
-    .getByLabel("本机访问令牌")
-    .fill("kaiwu-browser-test-token-00000000");
-  await clickInView(page, page.getByRole("button", { includeHidden: true, name: "进入工作台", exact: true }));
+  await enterSession(page, context);
   await openChat(page);
   await expect(page.locator("#chat-title")).toBeVisible();
   const count=()=>probeFor(page).calls.filter(r=>r.method==='commands'&&r.body.type==='send_message').length;
@@ -425,6 +422,7 @@ test("consecutive progress updates merge by user turn and keep full prose with e
 
 test("project form initializes a new directory with optional origin", async ({
   page,
+  context,
 }) => {
   const seed = readFileSync(
     resolve(
@@ -432,11 +430,7 @@ test("project form initializes a new directory with optional origin", async ({
     ),
     "utf8",
   );
-  await page.goto("/");
-  await page
-    .getByLabel("本机访问令牌")
-    .fill("kaiwu-browser-test-token-00000000");
-  await clickInView(page, page.getByRole("button", { includeHidden: true, name: "进入工作台", exact: true }));
+  await enterSession(page, context);
   for (const remote of ["", "git@example.com:team/project.git"]) {
     await openAddProject(page);
     const dir = seed + (remote ? "-with-origin" : "-without-origin");
@@ -495,8 +489,8 @@ test("remembered login restores in a new browser context and logout revokes it",
 });
 
 let startCookies: Cookie[] = [];
-async function enterStart(page: Page, context: BrowserContext) {
-  const cookieFile = resolve(
+function sessionCookieFile() {
+  return resolve(
     readFileSync(
       resolve(
         "../../.superpowers/sdd/2026-10-11-web-service/browser-project.txt",
@@ -506,19 +500,47 @@ async function enterStart(page: Page, context: BrowserContext) {
     "..",
     "browser-session.json",
   );
-  if (!startCookies.length && existsSync(cookieFile))
+}
+function loadSession() {
+  if (startCookies.length) return startCookies;
+  const cookieFile = sessionCookieFile();
+  if (existsSync(cookieFile))
     startCookies = JSON.parse(readFileSync(cookieFile, "utf8"));
-  if (startCookies.length) await context.addCookies(startCookies);
+  return startCookies;
+}
+// The server allows ten login attempts per minute for the whole fixture, so a test
+// that only needs a session must reuse this one instead of spending a fresh login.
+function rememberSession(cookies: Cookie[]) {
+  // Never persist an unusable snapshot: a login click returns before Set-Cookie lands.
+  expect(cookies.filter((c) => c.name === "kaiwu_session" && c.value)).toHaveLength(1);
+  startCookies = cookies;
+  writeFileSync(sessionCookieFile(), JSON.stringify(cookies), { mode: 0o600 });
+}
+async function enterSession(page: Page, context: BrowserContext) {
+  if (loadSession().length) await context.addCookies(startCookies);
   await page.goto("/");
-  if (!startCookies.length) {
-    await page
-      .getByLabel("本机访问令牌")
-      .fill("kaiwu-browser-test-token-00000000");
-    await clickInView(page, page.getByRole("button", { includeHidden: true, name: "进入工作台", exact: true }));
+  if (startCookies.length) return false;
+  await page
+    .getByLabel("本机访问令牌")
+    .fill("kaiwu-browser-test-token-00000000");
+  const loginResponse = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/api/login" && r.request().method() === "POST",
+  );
+  await clickInView(page, page.getByRole("button", { includeHidden: true, name: "进入工作台", exact: true }));
+  const login = await loginResponse;
+  expect(login.ok(), await login.text()).toBe(true);
+  // Readiness must not assume an existing project: the empty workbench still shows
+  // the project switch, while the token form is gone.
+  await expect(page.getByRole("button", { includeHidden: true, name: "当前项目", exact: true })).toBeVisible();
+  await expect(page.getByLabel("本机访问令牌")).toHaveCount(0);
+  await expect.poll(async () => (await context.cookies()).filter((c) => c.name === "kaiwu_session").length).toBe(1);
+  rememberSession(await context.cookies());
+  return true;
+}
+async function enterStart(page: Page, context: BrowserContext) {
+  if (await enterSession(page, context)) {
     await openChat(page);
-  await expect(page.locator("#chat-title")).toBeVisible();
-    startCookies = await context.cookies();
-    writeFileSync(cookieFile, JSON.stringify(startCookies), { mode: 0o600 });
+    await expect(page.locator("#chat-title")).toBeVisible();
   }
   await chooseMenuProject(page, { label: '开悟验收项目' });
   await expect(page.locator("#chat-title")).toContainText("项目对话");
@@ -1547,14 +1569,18 @@ test('project menu stays usable with long names on desktop and mobile', async ({
 });
 
 test('revoked login during socket disconnection returns to login after failed upgrade',async({browser})=>{
- const fixturePath=readFileSync(resolve('../../.superpowers/sdd/2026-10-11-web-service/browser-project.txt'),'utf8');
- const context=await browser.newContext({storageState:{cookies:JSON.parse(readFileSync(resolve(fixturePath,'..','browser-session.json'),'utf8')),origins:[]}});
+ const context=await browser.newContext();
  await context.addInitScript(()=>{
   const Native=window.WebSocket;
   (window as any).kaiwuSockets=[];
   window.WebSocket=class extends Native{constructor(url:string|URL,protocols?:string|string[]){super(url,protocols);(window as any).kaiwuSockets.push(this)}};
  });
- const page=await context.newPage();await page.goto('http://127.0.0.1:17331/');await openChat(page);
+ const page=await context.newPage();
+ // Revoke a session this test owns: logging out the shared fixture login would make
+ // every later fixture spend a fresh attempt against the ten-per-minute login limit.
+ const login=await page.request.post('/api/login',{data:{token:'kaiwu-browser-test-token-00000000'},headers:{Origin:'http://127.0.0.1:17331','X-Kaiwu-Client':'web'}});
+ expect(login.ok(),await login.text()).toBe(true);
+ await page.goto('http://127.0.0.1:17331/');await openChat(page);
   await expect(page.locator('#chat-title')).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>(window as any).kaiwuSockets.some((s:WebSocket)=>s.readyState===1))).toBe(true);
  // Close without the server's 1008 frame, after another client revokes the cookie.
@@ -1566,12 +1592,11 @@ test('revoked login during socket disconnection returns to login after failed up
 });
 
 async function authenticateResultTest(page:Page){
- const fixture=readFileSync(resolve('../../.superpowers/sdd/2026-10-11-web-service/browser-project.txt'),'utf8');
- const cookies=resolve(fixture,'..','browser-session.json');
- if(existsSync(cookies))await page.context().addCookies(JSON.parse(readFileSync(cookies,'utf8')));
+ if(loadSession().length)await page.context().addCookies(startCookies);
  if(!(await page.request.get('/api/session')).ok()){
   const login=await page.request.post('/api/login',{data:{token:'kaiwu-browser-test-token-00000000'},headers:{Origin:'http://127.0.0.1:17331','X-Kaiwu-Client':'web'}});
   expect(login.ok(),await login.text()).toBe(true);
+  rememberSession(await page.context().cookies());
  }
 }
 
@@ -1674,12 +1699,12 @@ for (const width of [1440,390]) for (const scheme of ['light','dark'] as const) 
   await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:scheme});
   const headers={Origin:'http://127.0.0.1:17331','X-Kaiwu-Client':'web'};
   // Reuse this fixture's session; do not consume a fresh login for every viewport.
-  if(startCookies.length) await context.addCookies(startCookies);
+  if(loadSession().length) await context.addCookies(startCookies);
   let snapshot=await page.request.get('/api/snapshot');
   if(snapshot.status()===401){
    const login=await page.request.post('/api/login',{headers,data:{token:'kaiwu-browser-test-token-00000000'}});
    expect(login.ok(),await login.text()).toBe(true);
-   startCookies=await context.cookies();
+   rememberSession(await context.cookies());
    snapshot=await page.request.get('/api/snapshot');
   }
   expect(snapshot.ok()).toBe(true);
