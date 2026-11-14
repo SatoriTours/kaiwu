@@ -349,6 +349,40 @@ case " $* " in
 	;;
 *" test:browser "*)
 	if [ "${FAKE_NPM_FAIL:-}" = browser ]; then exit 1; fi
+	# Simulate Playwright's own failure artifacts: the runner writes the retained
+	# trace and the error context into the --output directory of the command line.
+	if [ -n "${FAKE_NPM_EVIDENCE:-}" ]; then
+		bw_out=""
+		bw_prev=""
+		for bw_arg in "$@"; do
+			[ "$bw_prev" = "--output" ] && bw_out=$bw_arg
+			bw_prev=$bw_arg
+		done
+		case " $* " in
+		*"--project=ui-consistency"*)
+			if [ -n "$bw_out" ]; then
+				mkdir -p "$bw_out" || exit 1
+				case ${FAKE_NPM_EVIDENCE} in
+				lastrun)
+					# Playwright leaves only its run bookkeeping and empty folders
+					# when tracing was not retained.
+					printf '{"status":"failed"}\n' >"$bw_out/.last-run.json"
+					mkdir -p "$bw_out/empty-test-dir"
+					;;
+				*)
+					printf 'fake-trace\n' >"$bw_out/trace.zip"
+					printf 'fake error context\n' >"$bw_out/error-context.md"
+					;;
+				esac
+			fi
+			;;
+		esac
+	fi
+	case " $* " in
+	*"--project=ui-consistency"*)
+		if [ "${FAKE_NPM_FAIL:-}" = mainflow ]; then exit 1; fi
+		;;
+	esac
 	case " $* " in
 	*"--project=theme --project=drawer"*)
 		if [ "${FAKE_NPM_FAIL:-}" = corebrowser ]; then exit 1; fi
@@ -1066,6 +1100,106 @@ expect_contains "mock 扫描有具名说明" "$(newest_log)" "测试标记"
 expect_absent "mock 产物不上传候选" "$FAKE_LOG_DIR/scp.calls" "$shaMock"
 expect_eq "mock 失败不切换当前版本" "$(current_release)" "$release_arch"
 no_temp_leak "归档流水线后无临时目录残留"
+
+# -------- 25. 浏览器失败证据：跨归档清理保留并绑定候选与阶段
+# The browser suites run inside a temporary archive whose EXIT trap deletes the
+# tree. A failed suite must therefore leave its trace and error context in the
+# private artifacts directory, named after the candidate revision and stage.
+fresh_remote
+evidence_root=$HOME/.local/state/agent-artifacts/kaiwu
+add_commit "browser evidence candidate"
+shaE=$(commit_sha)
+export FAKE_CURL_REVISION=$shaE
+export FAKE_NPM_FAIL=mainflow
+export FAKE_NPM_EVIDENCE=1
+: >"$FAKE_LOG_DIR/scp.calls"
+run_cfg "$CFG_ARCH" >/dev/null 2>&1
+expect_exit "主流程分组二失败则部署失败" "$?" 1
+unset FAKE_NPM_FAIL FAKE_NPM_EVIDENCE
+logE=$(newest_log)
+evidence_run=$(find "$evidence_root" -mindepth 1 -maxdepth 1 -type d -name "*-$shaE-*" 2>/dev/null | head -n 1)
+evidence_stage=$evidence_run/main-flow-2
+if [ -n "$evidence_run" ] && [ -f "$evidence_stage/trace.zip" ] && [ -f "$evidence_stage/error-context.md" ]; then
+	ok "失败 trace 与 error-context 在归档清理后仍保留"
+else
+	not_ok "失败证据未跨归档清理保留（run=[$evidence_run]）"
+fi
+expect_contains "失败日志给出证据绝对路径" "$logE" "$evidence_root"
+expect_contains "失败日志绑定候选修订号" "$logE" "$shaE"
+expect_contains "失败日志标注主流程分组二阶段" "$logE" "main-flow-2"
+expect_eq "证据目录为私有权限" "$(stat -c %a "$evidence_stage" 2>/dev/null)" 700
+expect_eq "证据文件为私有权限" "$(stat -c %a "$evidence_stage/trace.zip" 2>/dev/null)" 600
+expect_contains "主流程分组二保留失败 trace" "$FAKE_LOG_DIR/npm.calls" "--trace retain-on-failure"
+expect_contains "主流程分组二使用独立输出目录" "$FAKE_LOG_DIR/npm.calls" "--output $evidence_root"
+expect_absent "证据留存不影响失败不部署" "$FAKE_LOG_DIR/scp.calls" "$shaE"
+expect_eq "浏览器失败仍记录为失败尝试" "$(attempt_status)" failed
+no_temp_leak "失败证据留存后无临时目录残留"
+
+add_commit "browser evidence missing candidate"
+shaE2=$(commit_sha)
+export FAKE_CURL_REVISION=$shaE2
+export FAKE_NPM_FAIL=mainflow
+run_cfg "$CFG_ARCH" >/dev/null 2>&1
+expect_exit "未生成证据时仍按失败上报" "$?" 1
+unset FAKE_NPM_FAIL
+expect_contains "未生成证据时如实说明而不是声称已保留" "$(newest_log)" "未生成可用诊断产物"
+
+add_commit "browser evidence success candidate"
+shaE3=$(commit_sha)
+export FAKE_CURL_REVISION=$shaE3
+run_cfg "$CFG_ARCH" >/dev/null 2>&1
+expect_exit "证据留存不改变成功路径" "$?" 0
+expect_eq "成功候选不保留 trace" "$(find "$evidence_root" -path "*$shaE3*" -name "trace.zip" 2>/dev/null | wc -l)" 0
+expect_eq "成功候选不留空证据目录" "$(find "$evidence_root" -type d -name "*-$shaE3-*" 2>/dev/null | wc -l)" 0
+no_temp_leak "成功后无临时目录与证据残留"
+
+# ---- 25b. 证据根必须是绝对路径；相对根明确拒绝而不是落到归档里
+add_commit "browser evidence relative root candidate"
+shaR=$(commit_sha)
+export FAKE_CURL_REVISION=$shaR
+export FAKE_NPM_FAIL=mainflow
+export FAKE_NPM_EVIDENCE=1
+export KAIWU_BROWSER_EVIDENCE_DIR=relative-artifacts
+run_cfg "$CFG_ARCH" >/dev/null 2>&1
+expect_exit "相对证据根被拒绝则部署失败" "$?" 1
+unset KAIWU_BROWSER_EVIDENCE_DIR FAKE_NPM_FAIL FAKE_NPM_EVIDENCE
+expect_contains "相对证据根有具名说明" "$(newest_log)" "绝对路径"
+expect_eq "相对证据根不落任何证据目录" "$(find "$evidence_root" -name "*-$shaR-*" 2>/dev/null | wc -l)" 0
+
+# ---- 25c. 只有 .last-run.json 或空子目录时不宣称已保留诊断产物
+add_commit "browser evidence lastrun candidate"
+shaL=$(commit_sha)
+export FAKE_CURL_REVISION=$shaL
+export FAKE_NPM_FAIL=mainflow
+export FAKE_NPM_EVIDENCE=lastrun
+run_cfg "$CFG_ARCH" >/dev/null 2>&1
+expect_exit "仅 last-run 时仍按门禁失败上报" "$?" 1
+unset FAKE_NPM_FAIL FAKE_NPM_EVIDENCE
+expect_contains "仅 last-run 时如实说明未生成诊断产物" "$(newest_log)" "未生成可用诊断产物"
+expect_absent "仅 last-run 时不宣称已保留" "$(newest_log)" "已保留"
+
+# ---- 25d. 每次运行独占新目录：旧同名目录与预存文件不受影响
+add_commit "browser evidence exclusive candidate"
+shaX=$(commit_sha)
+prior_run=$evidence_root/20200101T000000Z-$shaX-prior
+mkdir -p "$prior_run/main-flow-2"
+printf "old-trace\n" >"$prior_run/main-flow-2/trace.zip"
+chmod 0700 "$prior_run/main-flow-2"
+chmod 0600 "$prior_run/main-flow-2/trace.zip"
+export FAKE_CURL_REVISION=$shaX
+export FAKE_NPM_FAIL=mainflow
+export FAKE_NPM_EVIDENCE=1
+run_cfg "$CFG_ARCH" >/dev/null 2>&1
+expect_exit "独占证据目录时仍按失败上报" "$?" 1
+unset FAKE_NPM_FAIL FAKE_NPM_EVIDENCE
+run_count=$(find "$evidence_root" -mindepth 1 -maxdepth 1 -type d -name "*-$shaX-*" | wc -l)
+expect_eq "同候选两次运行分配独立目录" "$run_count" 2
+expect_eq "旧证据文件内容未被改写" "$(cat "$prior_run/main-flow-2/trace.zip" 2>/dev/null)" "old-trace"
+export FAKE_CURL_REVISION=$shaX
+run_cfg "$CFG_ARCH" >/dev/null 2>&1
+expect_exit "成功路径不受旧证据目录影响" "$?" 0
+expect_eq "成功不删除旧证据目录" "$(cat "$prior_run/main-flow-2/trace.zip" 2>/dev/null)" "old-trace"
+no_temp_leak "独占证据目录后无临时目录残留"
 
 # ------------------------------------------- 19. 全部 curl 调用都有超时
 missing=0

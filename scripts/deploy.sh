@@ -301,6 +301,89 @@ kaiwu_clean_summary() {
 	printf '%s' "$1" | tr '\n\r\t' '   ' | tr -s ' ' | sed "s/['\"\\\\]//g" | cut -c1-120
 }
 
+# The browser suites run inside a temporary archive whose EXIT trap deletes the
+# whole tree, so a failure there would otherwise lose its Playwright trace and
+# error context. Every retained stage writes into a private directory named
+# after the candidate revision and the stage; Playwright keeps a trace only when
+# a test fails, and a passing stage removes its directory again.
+# KAIWU_BROWSER_EVIDENCE_DIR may point at another artifacts root; the layout
+# under it stays <root>/kaiwu/<utc-stamp>-<sha>-<mktemp suffix>/<stage>.
+BROWSER_EVIDENCE_RUN=''
+# The root must be absolute: the suites run with the archive as working
+# directory, so a relative root would silently write inside the tree that the
+# EXIT trap deletes. A relative value is rejected instead of resolved.
+browser_evidence_root() {
+	local home=${HOME:-}
+	local override=${KAIWU_BROWSER_EVIDENCE_DIR:-}
+	local root
+	if [ -n "$override" ]; then
+		root=$override/kaiwu
+	elif [ -n "$home" ]; then
+		root=$home/.local/state/agent-artifacts/kaiwu
+	else
+		return 1
+	fi
+	case $root in /*) ;; *) return 1 ;; esac
+	printf '%s' "$root"
+}
+# browser_evidence_run allocates one exclusive directory per deployment run, so
+# two runs of the same candidate never share (or clear) each other's evidence.
+browser_evidence_run() {
+	local root
+	if [ -n "$BROWSER_EVIDENCE_RUN" ]; then
+		printf '%s' "$BROWSER_EVIDENCE_RUN"
+		return 0
+	fi
+	root=$(browser_evidence_root) || return 1
+	mkdir -p "$root" || return 1
+	chmod 0700 "$root" 2>/dev/null || true
+	BROWSER_EVIDENCE_RUN=$(mktemp -d "$root/$(kaiwu_now | tr -d ':-')-${sha:-unknown}-XXXXXX") || return 1
+	chmod 0700 "$BROWSER_EVIDENCE_RUN" 2>/dev/null || return 1
+	printf '%s' "$BROWSER_EVIDENCE_RUN"
+}
+browser_evidence_dir() { # stage
+	local run dir
+	run=$(browser_evidence_run) || return 1
+	dir="$run/$1"
+	case $dir in *[!A-Za-z0-9._/-]*) return 1 ;; esac
+	mkdir -p "$dir" || return 1
+	chmod 0700 "$dir" 2>/dev/null || return 1
+	printf '%s' "$dir"
+}
+# browser_evidence_files counts the diagnostics worth keeping. Playwright also
+# leaves .last-run.json and empty per-file directories behind, which are not
+# usable evidence and must never be reported as retained.
+browser_evidence_files() { # dir
+	find "$1" -type f \( -name 'trace.zip' -o -name 'error-context*.md' \) -size +0c 2>/dev/null | wc -l
+}
+# browser_step keeps failure evidence instead of letting the archive trap remove
+# it. It never copies the archive, the database or any service credential: only
+# the fixture browser artifacts Playwright itself wrote into --output remain.
+browser_step() { # workdir label stage command...
+	local dir=$1 label=$2 stage=$3 evidence count
+	shift 3
+	if ! browser_evidence_root >/dev/null; then
+		kaiwu_log "浏览器证据根必须是绝对路径（KAIWU_BROWSER_EVIDENCE_DIR 或 HOME）：阶段 $stage，候选 ${sha:-未知}，不保留证据时门禁不算通过"
+		return 1
+	fi
+	if ! evidence=$(browser_evidence_dir "$stage"); then
+		kaiwu_log "无法创建浏览器失败证据目录（阶段 $stage，候选 ${sha:-未知}）：不保留证据时门禁不算通过"
+		return 1
+	fi
+	if run_step "$dir" "$label" "$@" --output "$evidence" --trace retain-on-failure; then
+		rm -rf "$evidence"
+		rmdir "$(dirname "$evidence")" 2>/dev/null || true
+		return 0
+	fi
+	count=$(browser_evidence_files "$evidence")
+	if [ "${count:-0}" -gt 0 ] 2>/dev/null; then
+		kaiwu_log "浏览器失败证据已保留：$evidence（候选 ${sha:-未知}，阶段 $stage，诊断文件 $count 个）"
+	else
+		kaiwu_log "浏览器失败未生成可用诊断产物：$evidence（候选 ${sha:-未知}，阶段 $stage）"
+	fi
+	return 1
+}
+
 # browser_prepare decides whether the mandatory browser gate can run. A missing
 # browser is a blocker, never a silent skip; only an explicit
 # DEPLOY_BROWSER_TESTS=0 records that UI acceptance was not executed.
@@ -436,7 +519,7 @@ deploy_sha() {
 			pipeline_fail "浏览器交互测试V2用例"
 		run_step "$work/src" "浏览器主流程（独立生命周期一）" npm --prefix apps/web run test:browser -- --project=existing --grep "$HISTORY_GREP" ||
 			pipeline_fail "浏览器主流程分组一"
-		run_step "$work/src" "浏览器主流程（独立生命周期二）" npm --prefix apps/web run test:browser -- --project=existing --project=delivery --project=ui-consistency --grep-invert "$HISTORY_GREP" ||
+		browser_step "$work/src" "浏览器主流程（独立生命周期二）" main-flow-2 npm --prefix apps/web run test:browser -- --project=existing --project=delivery --project=ui-consistency --grep-invert "$HISTORY_GREP" ||
 			pipeline_fail "浏览器主流程分组二"
 		# UI regressions must not inherit the business suite's authentication
 		# rate budget or its eight resident agent sessions.

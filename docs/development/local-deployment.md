@@ -190,7 +190,17 @@ scripts/deploy.sh --status
 由 `DEPLOY_VERSION_BROWSER_PORT` 通过 `KAIWU_VERSION_TEST_PORT` 传入；任一端口被占用都
 具名失败而不接管该进程。任一套件失败都会具名报告并阻止上传与切换。干净归档里没有
 预构建页面，因此前端构建严格先于浏览器门禁；版本夹具的后端修订号与断言由
-`KAIWU_VERSION_TEST_REVISION` 传入候选值，不用固定 `8b54309`。已知的 Go 崩溃注入
+`KAIWU_VERSION_TEST_REVISION` 传入候选值，不用固定 `8b54309`。
+主流程分组二失败时不随临时归档一起丢失现场：该阶段用独立的 `--output` 与
+`--trace retain-on-failure` 写入私有目录
+`$HOME/.local/state/agent-artifacts/kaiwu/<UTC 时间戳>-<候选 SHA>-<mktemp 后缀>/main-flow-2/`。
+每次运行用 `mktemp -d` 分配独占目录，同一候选的两次运行不共享也不互相清空；阶段名只用
+ASCII 与 `._-`（如 `main-flow-2`）。根目录可用 `KAIWU_BROWSER_EVIDENCE_DIR` 改到别处，但
+**必须是绝对路径**：套件以归档为工作目录，相对根会落进被 trap 删除的树，故直接具名拒绝并
+中止该阶段，不解析成相对当前目录。失败日志给出绝对路径、候选修订号、阶段名与诊断文件数；
+只有实际存在非空 `trace.zip` 或 `error-context*.md` 才报“已保留”，仅 `.last-run.json` 或空
+子目录时报“未生成可用诊断产物”。只保留 Playwright 自己写出的合成夹具产物（trace、
+error-context），不复制归档、数据库、`service.env` 或真实会话；成功阶段删除本轮目录。已知的 Go 崩溃注入
 用例位于自动交付路径，若出现偶发失败按实际名称报告，不用跳过或换模型绕过。
 
 ## 隔离测试
@@ -241,6 +251,10 @@ SHA 等于候选而不等于夹具常量，并打印二进制与静态脚本的 
 
 主题与抽屉另用全新服务生命周期，不继承主流程已消耗的真实登录限流及驻留会话预算；产品认证／限流／八会话上限原样保留。主流程第二组为existing／delivery／ui-consistency；主题与抽屉、工具、版本分别执行，无用例或断言被跳过。
 
+
+### 2026-11-15 浏览器门禁失败证据跨归档留存
+
+干净归档由既有 EXIT trap 删除，主流程分组二的失败 trace 与 error-context 会随之消失。现改为该阶段直接用 `--output` 与 `--trace retain-on-failure` 写入 `<artifacts>/kaiwu/<UTC 时间戳>-<候选 SHA>-<mktemp 后缀>/main-flow-2/`（目录 0700、沿用流水线 umask 077）；每次运行 `mktemp -d` 独占目录，同一候选重复运行不会覆盖或清空旧证据，成功只删除本轮目录。证据根必须绝对，相对 `KAIWU_BROWSER_EVIDENCE_DIR` 具名拒绝（归档是工作目录）。只有非空 `trace.zip`／`error-context*.md` 才算已保留，仅 `.last-run.json` 或空目录报“未生成可用诊断产物”；失败日志打印绝对路径、候选、阶段与诊断文件数。失败仍不部署，trap 清理、端口与分组语义不变；`scripts/tests/deploy_test.sh` 覆盖留存／缺失／成功／相对根拒绝／仅 last-run／旧证据不变六类断言。
 
 ### 2026-11-07 创建任务门禁增量
 
