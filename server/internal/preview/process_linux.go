@@ -58,6 +58,13 @@ func (p *processGroup) wait() error {
 	p.mu.Unlock()
 	return errors.Join(e, p.cmd.Wait())
 }
+
+// processGone reports whether e only means the task disappeared while the scan
+// was running. Real access or format errors stay fatal for the caller.
+func processGone(e error) bool {
+	return os.IsNotExist(e) || errors.Is(e, syscall.ESRCH)
+}
+
 func groupMembers(group int) ([]string, error) {
 	dirs, e := os.ReadDir("/proc")
 	if e != nil {
@@ -69,7 +76,7 @@ func groupMembers(group int) ([]string, error) {
 			continue
 		}
 		b, e := os.ReadFile(filepath.Join("/proc", dir.Name(), "stat"))
-		if os.IsNotExist(e) {
+		if processGone(e) {
 			continue
 		}
 		if e != nil {
@@ -132,7 +139,7 @@ func ownedPort(port, group int) error {
 	}
 	for _, pid := range members {
 		fds, e := os.ReadDir(filepath.Join("/proc", pid, "fd"))
-		if os.IsNotExist(e) {
+		if processGone(e) {
 			continue
 		}
 		if e != nil {
