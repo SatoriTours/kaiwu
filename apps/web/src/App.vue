@@ -128,6 +128,11 @@ const settingsOpen=ref(false);
 const aiConfigTarget=ref<{projectId?:string}>();
 const piSettingsOpen=ref(false);
 function settingsModel(){piSettingsOpen.value=false;openModels();}
+const projectViews = [
+  { id: "board", label: "看板", icon: "M3 4h14v12H3zM8 4v12m4-12v12" },
+  { id: "files", label: "文件", icon: "M3 6V4h5l2 2h7v10H3z" },
+  { id: "terminal", label: "终端", icon: "M4 5l5 5-5 5m7 0h5" },
+] as const;
 const mainView=ref<"board"|"files"|"terminal">("board");
 watch(projectID,id=>{mainView.value=readMainView(terminalStorage,id)},{immediate:true});
 watch(mainView,value=>{if(projectID.value)writeMainView(terminalStorage,projectID.value,value)});
@@ -1780,7 +1785,18 @@ onBeforeUnmount(() => {
         @refresh="pollGit(true)"
       />
       <nav v-if="project" class="project-tools-nav" aria-label="项目视图">
-        <button v-for="v in (['board','files','terminal'] as const)" :key="v" :aria-pressed="mainView===v" :aria-label="({board:'看板',files:'文件',terminal:'终端'})[v]" :title="({board:'看板',files:'文件',terminal:'终端'})[v]" @click="mainView=v;closeResult()"><span aria-hidden="true">{{({board:'▦',files:'▱',terminal:'>_'})[v]}}</span><span class="tool-nav-label">{{({board:'看板',files:'文件',terminal:'终端'})[v]}}</span></button>
+        <button
+          v-for="view in projectViews"
+          :key="view.id"
+          type="button"
+          :aria-pressed="mainView === view.id"
+          :aria-label="view.label"
+          :title="view.label"
+          @click="mainView = view.id; closeResult()"
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path :d="view.icon" /></svg>
+          <span class="tool-nav-label">{{ view.label }}</span>
+        </button>
       </nav>
       <div v-if="project&&mainView==='terminal'&&!resultTarget" id="terminal-toolbar-host"></div>
       <button v-if="project" class="project-chat-top" aria-label="项目对话" title="项目对话" @click="navigate()">◌<span> 项目对话</span></button>

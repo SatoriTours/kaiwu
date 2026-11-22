@@ -1309,20 +1309,26 @@ h3 {
 
 /* Project tools V3: a single compact row; no repeated project/path toolbar. */
 .top{height:48px;min-height:48px;padding:0 18px;gap:10px;position:relative}
-.project-tools-nav{display:flex;align-items:center;gap:3px;border-left:1px solid var(--border);padding-left:10px}
-.project-tools-nav button{display:flex;align-items:center;gap:6px;border:0;background:transparent;font-size:11px;padding:4px 8px}
-.project-tools-nav button[aria-pressed=true]{background:var(--theme-inset,#edf2eb);color:var(--blue)}
+.project-tools-nav{display:flex;align-items:center;gap:2px;flex-shrink:0}
+.project-tools-nav button{position:relative;display:flex;align-items:center;justify-content:center;gap:4px;border:0;border-radius:5px;background:transparent;color:var(--muted);font-size:12px;line-height:1.2;padding:4px 7px}
+.project-tools-nav svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.project-tools-nav button:hover{background:var(--theme-inset,#edf2eb);color:var(--ink)}
+.project-tools-nav button[aria-pressed=true]{color:var(--ink)}
+.project-tools-nav button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 7px 1px;height:2px;border-radius:2px;background:var(--theme-accent,#507363)}
 .project-chat-top{border:0;background:transparent;margin-left:auto;font-size:11px;white-space:nowrap}
 .compact-global-actions{display:flex;align-items:center;gap:6px}.settings-toggle{display:none}
 .app:has(.project-tools){grid-template-columns:minmax(0,1fr)}
 @media(max-width:1100px){.settings-toggle{display:block;border:0;background:transparent}.compact-global-actions>.global-actions{display:none;position:absolute;right:12px;top:45px;z-index:40;min-width:180px;padding:12px;background:var(--theme-surface,#fff);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 30px #0002}.compact-global-actions>.global-actions.settings-open{display:flex;flex-direction:column;align-items:stretch}.global-actions .connection{display:block}.global-actions button{display:block}}
-@media(max-width:650px){.top{padding:0 10px;gap:5px}.top>.slash,.top>.brand{display:none}.project-tools-nav{padding-left:5px;gap:0}.project-tools-nav button{width:29px;padding:3px}.tool-nav-label,.project-chat-top span{display:none}.project-chat-top{padding:3px 5px;min-width:25px}.compact-global-actions{gap:2px}.project-trigger{max-width:100px!important;padding:3px!important;gap:4px!important}.project-trigger-name{max-width:65px!important}.compact-global-actions .theme-picker{max-width:31px}.app:has(.project-tools){display:flex}.mobile-switch:has(+.app .project-tools){display:none}}
+@media(max-width:650px){.top{padding:0 10px;gap:5px}.top>.slash,.top>.brand{display:none}.project-tools-nav{gap:0}.project-tools-nav button{width:29px;padding:3px}.tool-nav-label,.project-chat-top span{display:none}.project-chat-top{padding:3px 5px;min-width:25px}.compact-global-actions{gap:2px}.project-trigger{max-width:100px!important;padding:3px!important;gap:4px!important}.project-trigger-name{max-width:65px!important}.compact-global-actions .theme-picker{max-width:31px}.app:has(.project-tools){display:flex}.mobile-switch:has(+.app .project-tools){display:none}}
 
 /* Terminal A: contextual tools live in the existing header, never a second row. */
-#terminal-toolbar-host{flex:1;min-width:0;height:48px;border-left:1px solid var(--border);padding-left:9px}
-.terminal-top{gap:8px;padding:0 12px}.terminal-top>.brand,.terminal-top>.slash{display:none}.terminal-top .project-tools-nav{flex-shrink:0;padding-left:9px}.terminal-top .project-chat-top{margin-left:0;flex-shrink:0}.terminal-top .compact-global-actions{flex-shrink:0}
+#terminal-toolbar-host{flex:1;min-width:0;height:48px}
+.terminal-top{gap:10px;padding:0 12px}.terminal-top>.brand,.terminal-top>.slash{display:none}.terminal-top .project-menu{flex:0 1 auto;max-width:clamp(86px,calc(100vw - 665px),240px)}.terminal-top .project-chat-top{margin-left:0;flex-shrink:0}.terminal-top .compact-global-actions{flex-shrink:0}
 .terminal-top .settings-toggle{display:block}.terminal-top .global-actions{display:none;position:absolute;right:12px;top:45px;z-index:50;min-width:180px;padding:12px;background:var(--theme-surface,#fff);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 30px var(--theme-shadow,#0002)}.terminal-top .global-actions.settings-open{display:flex;flex-direction:column;align-items:stretch}.terminal-top .global-actions .connection{display:block}.terminal-mobile-chat{display:none}
-@media(max-width:650px){.terminal-top{padding:0 7px;gap:4px}.terminal-top>.logo,.terminal-top>.project-chat-top{display:none}.terminal-top .project-trigger{max-width:66px!important}.terminal-top .project-trigger-name{max-width:43px!important}.terminal-top .project-tools-nav{padding-left:5px}.terminal-top .project-tools-nav button{width:25px;padding:2px;justify-content:center}.terminal-top #terminal-toolbar-host{padding-left:5px}.terminal-top .terminal-mobile-chat{display:block}}
+@media(max-width:760px){.terminal-top{padding:0 8px;gap:5px}.terminal-top>.logo,.terminal-top>.project-chat-top,.terminal-top .tool-nav-label{display:none}.terminal-top .project-menu{max-width:86px}.terminal-top .project-trigger{padding:3px!important;gap:4px!important}.terminal-top #terminal-toolbar-host{min-width:max-content}.terminal-top .project-tools-nav button{width:27px;padding:2px}.terminal-top .terminal-mobile-chat{display:block}}
+
+/* Keep the project label ahead of its decorative folder on the narrowest row. */
+@media(max-width:380px){.terminal-top .project-trigger>svg:not(.project-chevron){display:none}}
 
 /* Task creation: one requirement, explicit equal-sized actions. */
 dialog.task-create-dialog{width:min(560px,calc(100vw - 32px));padding:28px;border-radius:16px}

@@ -3,17 +3,19 @@ import {readFileSync,mkdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 
-async function start(page:Page){
+async function start(page:Page, name = '交互终端验收', openTerminal = true){
  await page.goto('/');
  const headers={Origin:new URL(page.url()).origin,'X-Kaiwu-Client':'web'};
  expect((await page.request.post('/api/login',{headers,data:{token:'kaiwu-browser-test-token-00000000'}})).ok()).toBeTruthy();
  const path=readFileSync(resolve('../../.superpowers/sdd/2026-10-11-web-service/browser-project.txt'),'utf8')+'/terminal-'+randomUUID();
  const state=(await(await page.request.get('/api/snapshot')).json()).state;
- const response=await page.request.post('/api/commands',{headers,data:{operationId:randomUUID(),revision:state.revision,type:'add_project',name:'交互终端验收',path}});
+ const response=await page.request.post('/api/commands',{headers,data:{operationId:randomUUID(),revision:state.revision,type:'add_project',name,path}});
  expect(response.ok()).toBeTruthy();
  await page.goto('/projects/'+(await response.json()).createdId);
- await page.getByRole('button',{name:'终端',exact:true}).click();
- await expect(page.locator('.terminal-status')).toContainText('已连接');
+ if(openTerminal){
+  await page.getByRole('button',{name:'终端',exact:true}).click();
+  await expect(page.locator('.terminal-status')).toContainText('已连接');
+ }
 }
 async function command(page:Page,value:string){
  await page.getByLabel('终端输入',{exact:true}).focus();
@@ -251,4 +253,158 @@ test('terminal creation works on LAN HTTP without secure-context randomUUID',asy
  expect(new Set(operations).size).toBe(2);
  for(const id of operations){expect(typeof id).toBe('string');expect(id.length).toBeGreaterThan(0);expect(id.length).toBeLessThanOrEqual(100)}
  await end(page);await end(page);
+});
+
+test('compact project toolbar keeps selection, keyboard focus and mobile terminal actions',async({page})=>{
+ const name='桌面与手机终端布局核验 · 用于检查顶栏截断和工作区切换的长项目名称';
+ await page.setViewportSize({width:1200,height:560});
+ await start(page,name);
+ const top=page.locator('.top'), nav=page.getByRole('navigation',{name:'项目视图'});
+ const terminal=nav.getByRole('button',{name:'终端',exact:true});
+ const tabs=page.getByRole('tab',{name:/^bash /});
+ const add=page.getByRole('button',{name:'新建终端'});
+ for(let count=2;count<=4;count++){
+  await add.click();
+  await expect(tabs).toHaveCount(count);
+  await expect(page.locator('.terminal-status')).toContainText('已连接');
+ }
+ const shotTop=async(name:string)=>{
+  const dir=process.env.KAIWU_TOPBAR_SHOTS;
+  if(dir)await top.screenshot({path:resolve(dir,name+'.png'),animations:'disabled'});
+ };
+ await expect(page.getByRole('button',{name:'当前项目'})).toHaveAttribute('title',name);
+ await expect(terminal).toHaveAttribute('aria-pressed','true');
+ await expect(tabs.last()).toHaveAttribute('aria-selected','true');
+ const activeTab = page.getByRole('tab',{selected:true});
+ const activeId = (await activeTab.getAttribute('data-terminal-id'))!;
+ const activeLabel = (await activeTab.innerText()).trim();
+ const firstId = (await tabs.first().getAttribute('data-terminal-id'))!;
+ const firstLabel = (await tabs.first().innerText()).trim();
+ expect(activeId).toBeTruthy();
+ expect(firstId).toBeTruthy();
+ expect(firstId).not.toBe(activeId);
+ // The desktop tabs stay mounted while the narrow picker is visible.
+ const selectedTab = top.locator('[role=tab][aria-selected=true]');
+ for(const colorScheme of ['dark','light'] as const){
+  await page.emulateMedia({colorScheme});
+  await page.mouse.move(3,120);
+  await shotTop(colorScheme+'-desktop');
+ }
+ for(const width of [390,360]){
+  await page.setViewportSize({width,height:600});
+  await page.emulateMedia({colorScheme:width===390?'dark':'light'});
+  await expect(page.getByRole('button',{name:'切换终端'})).toBeVisible();
+  await expect(add).toBeVisible();
+  await expect(selectedTab).toHaveAttribute('data-terminal-id',activeId);
+  const pickerText = page.getByRole('button',{name:'切换终端'}).getByText(activeLabel,{exact:true});
+  const pickerRight = await pickerText.evaluate(e=>{const range=document.createRange();range.selectNodeContents(e.firstChild!);return range.getBoundingClientRect().right});
+  expect((await add.boundingBox())!.x).toBeGreaterThan(pickerRight);
+  const more = (await page.getByRole('button',{name:'终端更多操作'}).boundingBox())!;
+  const theme = (await page.getByRole('combobox',{name:'外观主题'}).boundingBox())!;
+  expect(more.x+more.width).toBeLessThanOrEqual(theme.x);
+  await expect(tabs.first()).toBeHidden();
+  expect((await top.locator(".project-trigger-name").boundingBox())!.width).toBeGreaterThanOrEqual(12);
+  expect(await top.evaluate(e=>e.scrollWidth)).toBeLessThanOrEqual(width);
+  await shotTop('mobile-'+width);
+ }
+ const picker=page.getByRole('button',{name:'切换终端'});
+ await picker.click();
+ await expect(page.getByRole('combobox',{name:'终端工作区'})).toBeVisible();
+ if(process.env.KAIWU_TOPBAR_SHOTS) await page.screenshot({
+  path:resolve(process.env.KAIWU_TOPBAR_SHOTS,'mobile-360-picker.png'),animations:'disabled',
+  clip:{x:0,y:0,width:360,height:250},
+ });
+ await expect(page.locator('.terminal-picker button[aria-current=true]')).toHaveText(activeLabel+' ✓');
+ await page.getByRole('button',{name:firstLabel,exact:true}).click();
+ await expect(picker).toHaveText(firstLabel);
+ await expect(selectedTab).toHaveAttribute('data-terminal-id',firstId);
+ await expect(page.locator('.terminal-status')).toContainText('已连接');
+
+ await page.setViewportSize({width:761,height:560});
+ const tabList=page.getByRole('tablist',{name:'工作区终端'});
+ await tabs.first().focus();
+ await page.keyboard.press('End');
+ await expect(tabs.last()).toBeFocused();
+ await expect(tabs.last()).toHaveAttribute('aria-selected','true');
+ await expect(page.locator('.terminal-status')).toContainText('已连接');
+ const scroll=await tabList.evaluate(el=>({visible:el.clientWidth,total:el.scrollWidth,left:el.scrollLeft}));
+ expect(scroll.total).toBeGreaterThan(scroll.visible);
+ expect(scroll.left).toBeGreaterThan(0);
+ const track = (await tabList.boundingBox())!, last = (await tabs.last().boundingBox())!;
+ expect(last.x).toBeGreaterThanOrEqual(track.x-1);
+ expect(last.x+last.width).toBeLessThanOrEqual(track.x+track.width+1);
+ expect(await top.evaluate(e=>e.scrollWidth)).toBeLessThanOrEqual(761);
+ await page.keyboard.press('Home');
+ await expect(tabs.first()).toBeFocused();
+ await expect(tabs.first()).toHaveAttribute('aria-selected','true');
+ await expect(page.locator('.terminal-status')).toContainText('已连接');
+ await shotTop('keyboard-761');
+ await page.setViewportSize({width:1200,height:560});
+ const inactiveClose=page.getByRole('button',{name:'结束 '+activeLabel,exact:true});
+ await inactiveClose.hover();
+ await shotTop('close-hover');
+ await page.mouse.move(3,120);
+
+ await expect(nav.locator('button > svg')).toHaveCount(3);
+ await expect(nav).toHaveCSS('border-left-width','0px');
+ await expect(page.locator('#terminal-toolbar-host')).toHaveCSS('border-left-width','0px');
+ await expect(terminal).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+ expect(await terminal.evaluate(el=>getComputedStyle(el,'::after').height)).toBe('2px');
+ await expect(page.locator('.terminal-tab-wrap.active')).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+ await terminal.focus();
+ await page.keyboard.press('Shift+Tab');
+ await page.keyboard.press('Tab');
+ await expect(terminal).toBeFocused();
+ await expect(terminal).toHaveCSS('outline-style','solid');
+ await nav.getByRole('button',{name:'文件',exact:true}).press('Enter');
+ await expect(nav.getByRole('button',{name:'文件',exact:true})).toHaveAttribute('aria-pressed','true');
+ await nav.getByRole('button',{name:'看板',exact:true}).press('Enter');
+ await expect(nav.getByRole('button',{name:'看板',exact:true})).toHaveAttribute('aria-pressed','true');
+});
+
+test('mobile toolbar switches real terminal workspaces with usable shell input',async({browser,baseURL})=>{
+ const context=await browser.newContext({baseURL,viewport:{width:360,height:620},isMobile:true,hasTouch:true});
+ try {
+  const page=await context.newPage();
+  await start(page,'移动终端工作区',false);
+  const projectId=new URL(page.url()).pathname.split('/')[2]!;
+  const headers={Origin:new URL(page.url()).origin,'X-Kaiwu-Client':'web'};
+  const snapshot=async()=>(await(await page.request.get('/api/snapshot')).json()).state;
+  const issue=async(body:Record<string,unknown>)=>{
+   const st=await snapshot();
+   const response=await page.request.post('/api/commands',{headers,data:{...body,projectId,revision:st.revision,structureRevision:st.structureRevision,operationId:randomUUID()}});
+   expect(response.ok(),await response.text()).toBe(true);
+   return response.json();
+  };
+  const {createdId:taskId}=await issue({type:'add_task',title:'隔离终端任务',request:'生成测试 worktree'});
+  await issue({type:'start_task',taskId,conversationId:(await snapshot()).tasks[taskId].conversationId});
+  await expect.poll(async()=> (await snapshot()).tasks[taskId].status).toBe('needs_confirmation');
+  await page.getByRole('button',{name:'终端',exact:true}).tap();
+  await expect(page.locator('.terminal-status')).toContainText('已连接');
+  await reader(page);
+  await command(page,"export KAIWU_SCOPE=PROJECT; printf 'SCOPE_%s\\n' \"$KAIWU_SCOPE\"");
+  await expect(page.locator('.xterm-accessibility-tree')).toContainText('SCOPE_PROJECT');
+  // The project writer lease intentionally excludes opening a task writer.
+  await end(page);
+  await expect(page.locator('.terminal-status')).toContainText('未运行');
+
+  const picker=page.getByRole('button',{name:'切换终端'});
+  async function chooseScope(name:string){
+   await picker.tap();
+   await page.getByRole('combobox',{name:'终端工作区'}).tap();
+   await page.getByRole('option',{name,exact:true}).tap();
+   await expect(page.getByRole('combobox',{name:'终端工作区'})).toBeHidden();
+   if(name==='项目主目录')await page.getByRole('button',{name:'新建终端'}).tap();
+   await expect(page.locator('.terminal-status')).toContainText('已连接');
+   await expect(page.getByLabel('终端输入',{exact:true})).toBeFocused();
+  }
+  await chooseScope('隔离终端任务');
+  await command(page,"printf 'TASK_SCOPE_%s\\n' \"${KAIWU_SCOPE:-NONE}\"");
+  await expect(page.locator('.xterm-accessibility-tree')).toContainText('TASK_SCOPE_NONE');
+  await end(page);
+  await chooseScope('项目主目录');
+  await command(page,"printf 'BACK_SCOPE_%s\\n' \"${KAIWU_SCOPE:-NONE}\"");
+  await expect(page.locator('.xterm-accessibility-tree')).toContainText('BACK_SCOPE_NONE');
+  await end(page);
+ } finally { await context.close(); }
 });
