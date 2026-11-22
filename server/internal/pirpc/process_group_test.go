@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -18,14 +19,28 @@ func TestProcessGroupHelper(t *testing.T) {
 		t.Skip("helper")
 	}
 	if os.Getenv("KAIWU_GROUP_LEAF") == "1" {
+		if release := os.Getenv("KAIWU_GROUP_DETACHED_RELEASE"); release != "" {
+			for deadline := time.Now().Add(8 * time.Second); time.Now().Before(deadline); {
+				if _, err := os.Stat(release); err == nil {
+					_ = os.WriteFile(release+".child-ran", []byte("writer alive after pi exit"), 0600)
+					os.Exit(0)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			os.Exit(4)
+		}
 		time.Sleep(time.Hour)
 		os.Exit(0)
 	}
 	exe, _ := os.Executable()
 	child := exec.Command(exe, "-test.run=^TestProcessGroupHelper$")
 	child.Env = append(os.Environ(), "KAIWU_GROUP_LEAF=1")
-	child.Stdout = os.Stdout
-	child.Stderr = os.Stderr
+	if os.Getenv("KAIWU_GROUP_DETACHED_RELEASE") != "" {
+		child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	} else {
+		child.Stdout = os.Stdout
+		child.Stderr = os.Stderr
+	}
 	if child.Start() != nil {
 		os.Exit(2)
 	}
@@ -110,5 +125,49 @@ func TestGroupRetirementPinsLeaderUntilChildrenAreStopped(t *testing.T) {
 	}
 	if !called {
 		t.Fatal("group was not retired")
+	}
+}
+
+// pi's default Bash uses a separate session on Linux. This test mirrors only
+// that process topology: a clean Wait proves nothing about the detached writer.
+func TestOwnedGroupCleanupDoesNotProveDetachedToolExit(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	release, marker := filepath.Join(dir, "release"), filepath.Join(dir, "child.pid")
+	t.Cleanup(func() { _ = os.WriteFile(release, []byte("release"), 0600) })
+	spec := LaunchSpec{Program: exe, Args: []string{"-test.run=^TestProcessGroupHelper$"}, Dir: dir, Env: []string{
+		"KAIWU_GROUP_HELPER=1", "KAIWU_GROUP_MARKER=" + marker, "KAIWU_GROUP_DETACHED_RELEASE=" + release, "GORACE=atexit_sleep_ms=0",
+	}, OwnProcessGroup: true}
+	p, err := startProcess(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.closeReaders()
+	defer p.stop(time.Second, time.Second)
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("detached tool did not start")
+		}
+	}
+	r, forced, err := p.stop(time.Second, time.Second)
+	if err != nil || forced || !r.Reaped {
+		t.Fatalf("expected clean leader reaping; exit=%+v forced=%v error=%v", r, forced, err)
+	}
+	if err := os.WriteFile(release, []byte("release"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if b, err := os.ReadFile(release + ".child-ran"); err == nil && string(b) == "writer alive after pi exit" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("detached tool did not write after group was reaped")
+		}
 	}
 }

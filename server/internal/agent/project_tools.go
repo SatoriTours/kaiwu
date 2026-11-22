@@ -67,7 +67,7 @@ func (m *Manager) AcquireToolLease(ctx context.Context, projectID, taskID string
 			clear()
 			return nil, workbench.Conflict("工作区状态已变化")
 		}
-		lease, e = acquireExecutionLease(x.Workspace)
+		lease, e = m.acquireTaskLease(x.Workspace)
 	} else {
 		clear, e = m.reserveProjectTools(ctx, p)
 		if e != nil {

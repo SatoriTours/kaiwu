@@ -243,21 +243,22 @@ func (r *RemoteRunner) productionRun(ctx context.Context, dir string, target Rem
 	}
 	var extra []*os.File
 	var config []string
+	var cred *githubauth.GitCredential
 	env := remoteEnv()
 	if r.resolver != nil && credentialRef != "" {
-		cred, e := r.resolver.Git(ctx, credentialRef, target.URL)
+		resolved, e := r.resolver.Git(ctx, credentialRef, target.URL)
 		if e != nil {
 			// No child process was ever started, so the launch window is provably
 			// empty and must not keep ownership for a later writer.
 			finishNoProcess(lease)
 			return "", e
 		}
+		cred = &resolved
 		defer func() { _ = cred.Close() }()
 		env = append(env, cred.Env...)
 		// Only a credential the service resolver actually produced may install
 		// the controlled helper. The pipe stays fd 3; the lease file follows.
 		config = cred.Config
-		extra = append(extra, cred.Files...)
 	}
 	if lease != nil && lease.File() != nil {
 		extra = append(extra, lease.File())
@@ -272,7 +273,11 @@ func (r *RemoteRunner) productionRun(ctx context.Context, dir string, target Rem
 	cmd.Stdout = &out
 	cmd.Stderr = &limitedBuffer{}
 	setupProcess(cmd)
-	if e := cmd.Start(); e != nil {
+	start := cmd.Start
+	if cred != nil {
+		start = func() error { return cred.Start(cmd) }
+	}
+	if e := start(); e != nil {
 		// exec.Start failed, so this command has no process group to account for.
 		finishNoProcess(lease)
 		return "", e

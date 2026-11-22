@@ -15,7 +15,7 @@ func (m *Manager) consume(id string, entry *instance, client *pirpc.Client) {
 		event, e := client.NextEvent(m.ctx)
 		if e != nil {
 			m.mu.Lock()
-			dead := entry.dead
+			dead := entry.dead || entry.stopping
 			if dead {
 				m.mu.Unlock()
 				return
@@ -25,7 +25,7 @@ func (m *Manager) consume(id string, entry *instance, client *pirpc.Client) {
 			return
 		}
 		m.mu.Lock()
-		dead := entry.dead
+		dead := entry.dead || entry.stopping
 		m.mu.Unlock()
 		if dead {
 			return
@@ -72,6 +72,9 @@ func (m *Manager) consume(id string, entry *instance, client *pirpc.Client) {
 			m.mu.Unlock()
 			e = m.store.Update(func(st *workbench.State) error {
 				c := st.Conversations[id]
+				if c.Stop.Blocks() || (c.Stop != nil && c.Stop.RoundID == roundID) {
+					return workbench.Conflict("任务正在停止")
+				}
 				index := -1
 				for i := range c.Messages {
 					if c.Messages[i].ID == responseID {
@@ -129,6 +132,9 @@ func (m *Manager) consume(id string, entry *instance, client *pirpc.Client) {
 				}
 				e = m.store.Update(func(st *workbench.State) error {
 					c := st.Conversations[id]
+					if c.Stop.Blocks() || (c.Stop != nil && c.Stop.RoundID == roundID) {
+						return workbench.Conflict("任务正在停止")
+					}
 					for i := range c.Messages {
 						if c.Messages[i].ID == responseID {
 							c.Messages[i].Kind = "progress"

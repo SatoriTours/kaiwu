@@ -17,12 +17,32 @@ func (m *Manager) recycleForModel(c workbench.Conversation, entry *instance, all
 	m.mu.Lock()
 	busy := entry.busy
 	client := entry.client
+	managed := entry.lifecycle != nil
 	if busy && !allowBusy {
 		m.mu.Unlock()
 		return workbench.Conflict("当前请求运行中，模型将在下一轮生效")
 	}
 	m.mu.Unlock()
 	if client == nil {
+		return nil
+	}
+	if managed {
+		m.mu.Lock()
+		entry.dead = true
+		m.mu.Unlock()
+		if err := m.finishLifecycleProcess(m.ctx, c.ID, entry, client, ""); err != nil {
+			return err
+		}
+		if !waitStop(m.ctx, entry.consumerDone) {
+			return m.ctx.Err()
+		}
+		m.mu.Lock()
+		entry.lifecycle = nil
+		entry.client = nil
+		entry.consumerDone = nil
+		entry.dead = entry.stopping
+		entry.runID = ""
+		m.mu.Unlock()
 		return nil
 	}
 	m.mu.Lock()
@@ -53,7 +73,7 @@ func (m *Manager) recycleForModel(c workbench.Conversation, entry *instance, all
 	m.mu.Lock()
 	entry.client = nil
 	entry.consumerDone = nil
-	entry.dead = false
+	entry.dead = entry.stopping
 	entry.lease = nil
 	entry.workspace = ""
 	entry.responseID = ""

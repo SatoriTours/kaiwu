@@ -15,6 +15,9 @@ func newConversation(project, task string, p Profile) Conversation {
 }
 func apply(st *State, c Command) (Receipt, error) {
 	r := Receipt{}
+	if c.Type == "stop_task" {
+		return admitStop(st, c)
+	}
 	project, exists := st.Projects[c.ProjectID]
 	if c.Type != "add_project" && c.Type != "set_default_profile" && !exists {
 		return r, Missing()

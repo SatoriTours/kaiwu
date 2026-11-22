@@ -85,6 +85,8 @@ type Message struct {
 	Delivery    string       `json:"delivery"`
 }
 type Conversation struct {
+	StopAvailable  bool               `json:"stopAvailable,omitempty"`
+	Stop           *TurnStop          `json:"stop,omitempty"`
 	ConfigSnapshot *aiconfig.Resolved `json:"configSnapshot,omitempty"`
 	Rounds         []Round            `json:"rounds,omitempty"`
 	ID             string             `json:"id"`
@@ -156,6 +158,7 @@ type Command struct {
 	RequestVersion     int               `json:"requestVersion,omitempty"`
 }
 type Receipt struct {
+	RoundID            string `json:"roundId,omitempty"`
 	DeliveryID         string `json:"deliveryId,omitempty"`
 	Replay             bool   `json:"-"`
 	Revision           uint64 `json:"revision"`

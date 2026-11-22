@@ -137,6 +137,9 @@ func Open(path string, profile Profile) (*Store, error) {
 			}
 		}
 		for id, x := range st.Executions {
+			if st.Conversations[x.ConversationID].Stop.Blocks() {
+				continue
+			}
 			if x.Phase == "queued" || x.Phase == "preparing" || x.Phase == "starting" || x.Phase == "running" {
 				x.Phase = "interrupted"
 				x.Error = "服务已重启，未自动重发开发指令"
@@ -150,6 +153,9 @@ func Open(path string, profile Profile) (*Store, error) {
 		}
 		// Normalize legacy records where an interrupted execution was called "needs confirmation".
 		for id, t := range st.Tasks {
+			if st.Conversations[t.ConversationID].Stop.Blocks() {
+				continue
+			}
 			if unfinishedExecution(*st, t) && (t.Status == "running" || t.Status == "needs_confirmation") {
 				x := st.Executions[t.ExecutionID]
 				x.Phase = "interrupted"
@@ -175,6 +181,12 @@ func Open(path string, profile Profile) (*Store, error) {
 		}
 
 		for key, c := range st.Conversations {
+			c.StopAvailable = false
+			st.Conversations[key] = c
+			if c.Stop.Blocks() {
+				NormalizeInteractionsOnRestart(st, key)
+				continue
+			}
 			for i := range c.Rounds {
 				if c.Rounds[i].Phase == "running" {
 					c.Rounds[i].Phase = "interrupted"
@@ -367,7 +379,7 @@ func (s *Store) PreparedCommand(c Command, prepare func() error) (Receipt, error
 	if c.StructureRevision != nil {
 		stale = *c.StructureRevision != s.state.StructureRevision
 	}
-	if stale && c.Type != "send_message" && c.Type != "resume" && c.Type != "start_task" && !IsInteractionCommand(c.Type) {
+	if stale && c.Type != "send_message" && c.Type != "resume" && c.Type != "start_task" && c.Type != "stop_task" && !IsInteractionCommand(c.Type) {
 		return Receipt{}, Conflict("内容已变化，请刷新后重试")
 	}
 	var count int
@@ -402,7 +414,7 @@ func (s *Store) PreparedCommand(c Command, prepare func() error) (Receipt, error
 			return Receipt{}, err
 		}
 	}
-	if c.Type != "send_message" && c.Type != "resume" && c.Type != "start_task" {
+	if c.Type != "send_message" && c.Type != "resume" && c.Type != "start_task" && c.Type != "stop_task" {
 		next.StructureRevision++
 	}
 	r.Type = c.Type

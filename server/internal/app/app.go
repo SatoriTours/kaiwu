@@ -131,7 +131,14 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) (result er
 		if err != nil {
 			return err
 		}
-		manager := agent.New(ctx, store, agent.Config{Connections: connections, Program: wb.Program, DataDir: wb.DataDir, PiAgentDir: wb.PiAgentDir, Remote: manualRemote})
+		agentConfig := agent.Config{Connections: connections, Program: wb.Program, DataDir: wb.DataDir, PiAgentDir: wb.PiAgentDir, Remote: manualRemote}
+		if wb.SystemdTaskLifecycle {
+			agentConfig.LifecycleHelper, err = os.Executable()
+			if err != nil {
+				return err
+			}
+		}
+		manager := agent.New(ctx, store, agentConfig)
 		defer func() { result = errors.Join(result, manager.Close()) }()
 		previews := preview.New(ctx, store, preview.Config{DataDir: wb.DataDir, Reserve: manager.AcquirePreviewLease})
 		manager.SetPreviewStopper(previews.StopTask)

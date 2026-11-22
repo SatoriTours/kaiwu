@@ -2,9 +2,11 @@ package agent
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/SatoriTours/kaiwu/server/internal/aiconfig"
+	"github.com/SatoriTours/kaiwu/server/internal/executionenv"
 	"github.com/SatoriTours/kaiwu/server/internal/gitops"
 	"github.com/SatoriTours/kaiwu/server/internal/pimodel"
 	"github.com/SatoriTours/kaiwu/server/internal/pirpc"
@@ -13,10 +15,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type Config struct {
 	Program, DataDir, PiAgentDir string
+	LifecycleHelper              string
+	LifecycleRuntimeMax          time.Duration
+	lifecycleTrace               func(executionenv.Identity)
+	lifecycleBeforeGrant         func()
+	lifecycleStopUnit            func(context.Context, executionenv.CgroupBinding) error
 	Connections                  *pimodel.Connections
 	BaseArgs, ExtraEnv           []string
 	// Remote is the read-only manual-review remote runner. It is assembled

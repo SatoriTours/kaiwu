@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import StopTurnButton from "./StopTurnButton.vue";
+import type { TurnStopView } from "./turn-stop.ts";
 import AttachmentList from "./AttachmentList.vue";
 import { ref, watch, nextTick, computed, onMounted, onUnmounted } from "vue";
 import type { Conversation, Task, Execution, GitStatus, Message, DeliverySummary, TaskPreview, Attachment, SubagentSummary } from "./types.ts";
@@ -44,6 +46,9 @@ const props = defineProps<{
   agentAvailable: boolean;
   visible: boolean;
   preview?: TaskPreview;
+  canStop: boolean;
+  turnStop?: TurnStopView;
+  canQueryStop: boolean;
 }>();
 const emit = defineEmits<{
   subagents: [];
@@ -52,6 +57,8 @@ const emit = defineEmits<{
   removeAttachment:[string];
   screenshot:[];
   send: [];
+  stopTurn: [];
+  queryStop: [];
   retryMessage: [messageId: string];
   project: [];
   create: [];
@@ -91,7 +98,7 @@ const taskStatus=computed(()=>props.task?taskState(props.task,props.conversation
 // Notices belong to a turn, never to idle connection state.
 const notices = computed(() => new Map(rawChatEntries.value.map(entry =>
   [entry.id, failureView(props.conversation, props.execution, entry)])));
-const canRetry = computed(() => props.online && props.agentAvailable && !props.pending &&
+const canRetry = computed(() => props.online && props.agentAvailable && !props.pending && !props.turnStop?.blocks &&
  !props.draft.trim() && !props.attachments?.length && !props.uploading &&
  !['starting', 'running'].includes(props.conversation.runState));
 const deliveryActive=computed(()=>props.delivery?isDeliveryActive(props.delivery.phase):false);
@@ -220,6 +227,25 @@ async function showLatestReply(messageID?: string) {
 }
 
 const editor = ref<HTMLTextAreaElement>();
+const stopNotice = ref<HTMLElement>();
+async function stopTurn(event: MouseEvent) {
+  const hasFocus = document.activeElement === event.currentTarget;
+  const id = props.conversation.id;
+  emit("stopTurn");
+  if (hasFocus) {
+    await nextTick();
+    if (props.visible && props.conversation.id === id && props.turnStop)
+      stopNotice.value?.focus({ preventScroll: true });
+  }
+}
+async function queryStop(event: MouseEvent) {
+  const hasFocus = document.activeElement === event.currentTarget;
+  emit("queryStop");
+  if (hasFocus) {
+    await nextTick();
+    stopNotice.value?.focus({ preventScroll: true });
+  }
+}
 const previewing = ref(false);
 async function focusEditor(){previewing.value=false;await nextTick();editor.value?.focus()}
 defineExpose({focusEditor,openInteraction});
@@ -286,7 +312,7 @@ function keydown(event: KeyboardEvent) {
     !event.isComposing && event.keyCode !== 229
   ) {
     event.preventDefault();
-    emit("send");
+    if (!props.turnStop?.blocks) emit("send");
   }
 }
 const states: Record<string, string> = {
@@ -330,7 +356,7 @@ const deliveryLabels: Record<string, string> = {
           class="merge-task"
           aria-label="合并到主分支"
           :title="git?.reason || '合并到主分支'"
-          :disabled="!online || pending || task.status === 'running'"
+          :disabled="!online || pending || turnStop?.blocks || task.status === 'running'"
           @click="emit('merge')"
         >
           <MergeIcon />
@@ -356,7 +382,7 @@ const deliveryLabels: Record<string, string> = {
           :aria-busy="pending"
           :disabled="
             !online ||
-            pending ||
+            pending || turnStop?.blocks ||
             ['starting', 'running'].includes(
               conversation.runState,
             )
@@ -398,8 +424,8 @@ const deliveryLabels: Record<string, string> = {
         v-if="delivery"
         :summary="delivery"
         :task-title="task?.title"
-        :accepting="pending"
-        :controlling="pending"
+        :accepting="pending || !!turnStop?.blocks"
+        :controlling="pending || !!turnStop?.blocks"
         @accept="s => emit('acceptDelivery', s)"
         @pause="s => emit('pauseDelivery', s)"
         @resume="s => emit('resumeDelivery', s)"
@@ -435,6 +461,7 @@ const deliveryLabels: Record<string, string> = {
         <AssistantReply
           v-if="entry.role === 'assistant' && (!entry.isPlaceholder || !entryInteractions(entry, pendingInteractions).length)"
           :quiet-placeholder="!!notices.get(entry.id)"
+          :stop-pending="turnStop?.blocks && entry.round?.id === conversation.rounds?.at(-1)?.id"
           :entry="entry"
           :message="entry.message"
           :updates="entry.updates"
@@ -454,7 +481,7 @@ const deliveryLabels: Record<string, string> = {
         />
         <template v-else-if="entry.role !== 'assistant'"><MarkdownContent class="text" :text="entry.message.text" /><AttachmentList :items="entry.message.attachments??[]" :conversation-id="conversation.id" /></template>
         <button v-for="ix in entryInteractions(entry, pendingInteractions)" :key="ix.id" class="interaction-inline-prompt" @click="openInteraction(ix.id)"><InteractionIcon :kind="interactionPresentation(ix).kind" />{{ interactionPresentation(ix).heading }} · 打开处理</button>
-        <InteractionHistory :requests="entryInteractions(entry, historyInteractions)" :now="now" :pending="pending" :online="online" @retry="retryInteraction" />
+        <InteractionHistory :requests="entryInteractions(entry, historyInteractions)" :now="now" :pending="pending || !!turnStop?.blocks" :online="online" @retry="retryInteraction" />
         <ChatFailure v-if="notices.get(entry.id)?.placement === entry.role" :key="conversation.id + ':' + entry.id" :failure="notices.get(entry.id)!" :can-retry="canRetry" @retry="emit('retryMessage', entry.message.id)" />
         <div v-if="entry.role !== 'assistant' && !notices.get(entry.id)" class="message-status"><span>{{ deliveryLabel(entry.message) }}</span></div>
         </div>
@@ -479,7 +506,7 @@ const deliveryLabels: Record<string, string> = {
       </div>
 
       <!-- Legacy requests without a matching message remain readable, never reactivated. -->
-      <InteractionHistory :requests="detachedHistory" :now="now" :pending="pending" :online="online" @retry="retryInteraction" />
+      <InteractionHistory :requests="detachedHistory" :now="now" :pending="pending || !!turnStop?.blocks" :online="online" @retry="retryInteraction" />
 
       <!-- Interaction parse error if any -->
       <div v-if="conversation.rounds?.some(r => r.interactionError)" class="context-card" role="alert">
@@ -507,7 +534,7 @@ const deliveryLabels: Record<string, string> = {
       ref="interactionCard"
       :requests="pendingInteractions"
       :conversation-id="conversation.id"
-      :pending="pending"
+      :pending="pending || !!turnStop?.blocks"
       :online="online"
       @collapse-change="val => interactionCollapsed = val"
       @submit="payload => emit('answerInteraction', payload)"
@@ -516,6 +543,14 @@ const deliveryLabels: Record<string, string> = {
     />
 
     <SubagentBadge :runs="subagents ?? []" :online="online" @open="emit('subagents')" />
+    <div v-show="turnStop" class="turn-stop-bar">
+      <div ref="stopNotice" role="status" aria-label="停止当前轮状态" tabindex="-1">
+        {{ turnStop?.text }}<template v-if="turnStop?.detail">：{{ turnStop.detail }}</template>
+      </div>
+      <button v-if="turnStop?.query" type="button" :disabled="!canQueryStop || turnStop.checking" @click="queryStop">
+        查询停止回执
+      </button>
+    </div>
     <div v-if="shouldCollapseComposer" class="composer-collapsed-bar" role="status">
       <span>{{ interactionView?.label }}，不是开发完成</span>
       <button
@@ -525,6 +560,7 @@ const deliveryLabels: Record<string, string> = {
       >
         发送其他消息 ↗
       </button>
+      <StopTurnButton v-if="canStop" @click="stopTurn" />
     </div>
 
     <div v-else class="composer">
@@ -589,7 +625,9 @@ const deliveryLabels: Record<string, string> = {
           </svg>
         </button>
           <button type="button" class="model-picker" aria-label="选择会话模型" :title="conversation.profile.model ? `当前模型: ${conversation.profile.model}${conversation.pendingProfile ? ' (下一轮将变更为 ' + conversation.pendingProfile.model + ')' : ''}` : '选择当前会话的 pi 模型'" :disabled="pending || !online" @click="emit('model')">pi · {{ conversation.pendingProfile?.model ? `${conversation.pendingProfile.model} (待生效)` : (conversation.profile.model || '选择模型') }}</button
-          ><button
+          >
+          <StopTurnButton v-if="canStop" @click="stopTurn" />
+          <button
             id="send"
             class="primary"
             :disabled="
@@ -597,7 +635,7 @@ const deliveryLabels: Record<string, string> = {
               (!agentAvailable &&
                 !isStartRequest(draft) &&
                 !isMergeRequest(draft)) ||
-              pending || uploading ||
+              pending || uploading || turnStop?.blocks ||
               (['starting', 'running'].includes(
                 conversation.runState,
               ) &&
@@ -615,4 +653,14 @@ const deliveryLabels: Record<string, string> = {
   </aside>
 </template>
 
-<style scoped>.attachment-draft-note{font-size:10px;color:var(--muted);margin:4px 0}</style>
+<style scoped>
+.attachment-draft-note{font-size:10px;color:var(--muted);margin:4px 0}
+.turn-stop-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 19px 0;color:var(--muted);font-size:12px;flex-shrink:0}
+.turn-stop-bar [role=status]{min-width:0;overflow-wrap:anywhere}
+.turn-stop-bar button{font-size:inherit;flex-shrink:0}
+.chat .editor .row>button.stop-turn-button:not(#send):hover,.stop-turn-button:hover{background:var(--theme-inset)}
+@media(max-width:600px){
+  .turn-stop-bar{padding-inline:13px}
+  .turn-stop-bar button,.chat .editor .row>button.stop-turn-button:not(#send),.composer-collapsed-bar .stop-turn-button{min-width:44px;min-height:44px}
+}
+</style>

@@ -38,11 +38,24 @@ type Client struct {
 // On unconfirmed failed-start cleanup, it returns a stopping Client plus an error;
 // retain that handle and use Wait. Readiness does not prove model/task readiness.
 func Start(ctx context.Context, s LaunchSpec, opts Options) (*Client, error) {
-	if ctx == nil {
+	return start(ctx, ctx, s, opts, false)
+}
+
+// StartWithStartupContext separates handshake cancellation from the lifetime
+// of a successfully started client. It retains a handle on uncertain cleanup.
+func StartWithStartupContext(ctx, startup context.Context, s LaunchSpec, opts Options) (*Client, error) {
+	return start(ctx, startup, s, opts, true)
+}
+
+func start(ctx, startup context.Context, s LaunchSpec, opts Options, retainCleanupError bool) (*Client, error) {
+	if ctx == nil || startup == nil {
 		return nil, ErrInvalidInput
 	}
 	if ctx.Err() != nil {
 		return nil, contextError(ctx.Err(), NotSent)
+	}
+	if startup.Err() != nil {
+		return nil, contextError(startup.Err(), NotSent)
 	}
 	o, err := normalizeOptions(opts)
 	if err != nil {
@@ -53,15 +66,16 @@ func Start(ctx context.Context, s LaunchSpec, opts Options) (*Client, error) {
 		return nil, err
 	}
 	if o.OnStarted != nil {
-		// The child exists now, so its identity is reported before the handshake:
-		// a later failure can be attributed instead of looking like "nothing ran".
-		if err := o.OnStarted(p.pid); err != nil {
-			p.stop(0, o.ShutdownTimeout)
-			return nil, err
-		}
+		// Report the actual group before the handshake. Even if the marker
+		// cannot be written, retain the owned process handle for cleanup.
+		err = o.OnStarted(p.pid)
 	}
 	c := newClient(ctx, p, o)
-	handshake, cancel := context.WithTimeout(ctx, o.StartupTimeout)
+	if err != nil {
+		c.beginStop(err)
+		return c, err
+	}
+	handshake, cancel := context.WithTimeout(startup, o.StartupTimeout)
 	response, err := c.call(handshake, Command{Type: "get_state"}, true)
 	cancel()
 	if err == nil {
@@ -73,6 +87,8 @@ func Start(ctx context.Context, s LaunchSpec, opts Options) (*Client, error) {
 			err = ErrClosed
 		} else if ctx.Err() != nil {
 			err = contextError(ctx.Err(), Uncertain)
+		} else if startup.Err() != nil {
+			err = contextError(startup.Err(), Uncertain)
 		} else {
 			c.state = ready
 		}
@@ -91,6 +107,9 @@ func Start(ctx context.Context, s LaunchSpec, opts Options) (*Client, error) {
 	r, waitErr := c.Wait(waitCtx)
 	if waitErr != nil {
 		return c, errors.Join(err, ErrCleanup)
+	}
+	if retainCleanupError && r.CleanupError != nil {
+		return c, errors.Join(err, r.CleanupError)
 	}
 	return nil, errors.Join(err, r.CleanupError)
 }

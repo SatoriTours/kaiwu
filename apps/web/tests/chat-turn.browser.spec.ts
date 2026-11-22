@@ -168,7 +168,7 @@ test("Task3b: reviewed local merge acknowledges the finished round without a pri
   await expect(page.locator("#draft")).toHaveValue("保留合并期间的草稿");
 });
 
-test("Task3b files: explicit files-only downloads preserve Unicode names, bytes and drafts without Start", async ({ page }) => {
+test("Task3b files: explicit files-only downloads preserve Unicode names, bytes and drafts without Start", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const probe = await routePreviewSocket(page);
   await login(page);
@@ -206,13 +206,13 @@ test("Task3b files: explicit files-only downloads preserve Unicode names, bytes 
   expect(await page.evaluate(() => (window as any).__ARTIFACT_EXECUTED__)).toBeUndefined();
   expect(page.url()).not.toContain("/preview/");
   expect(probe.startCount()).toBe(0);
-  await page.screenshot({ path: '/home/jimxl/.local/state/agent-artifacts/kaiwu/2026-10-24-task-result-actions/task3b-files-desktop.png' });
+  await page.screenshot({ path: testInfo.outputPath('task3b-files-desktop.png') });
   for (const width of [360, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(pdfLink).toBeVisible();
     await expect(region.getByRole('button', { name: '返回任务对话', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
-    await page.screenshot({ path: `/home/jimxl/.local/state/agent-artifacts/kaiwu/2026-10-24-task-result-actions/task3b-files-${width}.png` });
+    await page.screenshot({ path: testInfo.outputPath(`task3b-files-${width}.png`) });
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   // Desktop already keeps chat beside the pane; its chat-back button is mobile-only.
@@ -221,7 +221,7 @@ test("Task3b files: explicit files-only downloads preserve Unicode names, bytes 
 });
 
 for (const pushOnly of [false, true]) {
-  test(`Task3b remote UI (mock transport): ${pushOnly ? 'server-proven push only' : 'separate merge and push with local success retained'}`, async ({ page }) => {
+  test(`Task3b remote UI (mock transport): ${pushOnly ? 'server-proven push only' : 'separate merge and push with local success retained'}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const probe = await routePreviewSocket(page, { pushOnly, phase: pushOnly ? 'needs_check' : 'failed' });
     await login(page);
@@ -239,13 +239,13 @@ for (const pushOnly of [false, true]) {
     if (pushOnly) await expect(dialog.locator('[data-merge-mode="local"]')).toHaveCount(0);
     else {
       await expect(dialog.locator('[data-merge-mode="local"]')).toBeEnabled();
-      await page.screenshot({ path: '/home/jimxl/.local/state/agent-artifacts/kaiwu/2026-10-24-task-result-actions/task3b-merge-review-desktop.png' });
+      await page.screenshot({ path: testInfo.outputPath('task3b-merge-review-desktop.png') });
       for (const width of [360, 390]) {
         await page.setViewportSize({ width, height: 800 });
         await push.scrollIntoViewIfNeeded();
         await expect(push).toBeInViewport();
         expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
-        await page.screenshot({ path: `/home/jimxl/.local/state/agent-artifacts/kaiwu/2026-10-24-task-result-actions/task3b-merge-review-${width}.png` });
+        await page.screenshot({ path: testInfo.outputPath(`task3b-merge-review-${width}.png`) });
       }
       await page.setViewportSize({ width: 1440, height: 900 });
     }

@@ -14,6 +14,7 @@ const props = withDefaults(
   defineProps<{
     entry?: ChatEntry;
     quietPlaceholder?: boolean;
+    stopPending?: boolean;
     message?: Message;
     updates?: Message[];
     isLatest?: boolean;
@@ -54,7 +55,8 @@ const effectiveEntry = computed<ChatEntry>(() => {
 const summary = computed(() => {
   if (props.quietPlaceholder && props.entry?.isPlaceholder) return "";
   if (props.entry) {
-    return turnSummary(props.entry);
+    if (props.stopPending && !report.value?.summary && !messageText(props.entry.message).trim()) return "";
+    return turnSummary(props.stopPending ? { ...props.entry, loading: false } : props.entry);
   }
   const summaryMsg = [...(props.updates ?? [])].reverse().find(
     m => messageText(m).trim() || (m.displayText !== undefined && m.text.includes('<kaiwu-report>'))
@@ -62,7 +64,7 @@ const summary = computed(() => {
   return summaryMsg ? replySummary(summaryMsg) : '无文字说明';
 });
 
-const loading = computed(() => !!effectiveEntry.value.loading);
+const loading = computed(() => !!effectiveEntry.value.loading && !props.stopPending);
 const round = computed(() => effectiveEntry.value.round);
 const report = computed(() => round.value?.report);
 

@@ -1022,7 +1022,7 @@ func TestSubagentSchema2MigrationPreservesExistingData(t *testing.T) {
 		t.Fatalf("delivery policy lost in migration: %+v %v", policy2, err)
 	}
 	var version int
-	if err = store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 5 {
+	if err = store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 6 {
 		t.Fatalf("schema not upgraded to 5: %d %v", version, err)
 	}
 	// The migrated database must accept the new public records.
@@ -1037,7 +1037,7 @@ func TestSubagentSchemaNewerThanSupportedRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("PRAGMA user_version=6"); err != nil {
+	if _, err = db.Exec("PRAGMA user_version=7"); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Close(); err != nil {

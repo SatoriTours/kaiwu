@@ -225,7 +225,7 @@ func (m *Manager) runPushMerge(op workbench.MergeOperation, freeze workbench.Pus
 		fail = "任务执行记录已不存在"
 		return
 	}
-	taskLease, e = acquireExecutionLease(x.Workspace)
+	taskLease, e = m.acquireTaskLease(x.Workspace)
 	if e != nil {
 		fail = e.Error()
 		return

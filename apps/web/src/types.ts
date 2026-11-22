@@ -63,7 +63,19 @@ export interface Message {
   text: string;
   delivery: string;
 }
+export interface Capabilities {
+  agent: boolean;
+  managedProjects?: boolean;
+  stopTask?: boolean;
+}
+export interface TurnStop {
+  roundId: string;
+  phase: "stopping" | "stopped" | "unknown";
+  error?: string;
+}
 export interface Conversation {
+  stopAvailable?: boolean;
+  stop?: TurnStop;
   rounds?: Round[];
   sessionFile?: string;
   id: string;
@@ -93,6 +105,7 @@ export interface Snapshot {
   subagents?: Record<string, SubagentSummary>;
 }
 export interface Receipt {
+  roundId?: string;
   revision: number;
   createdId?: string;
   conversationId?: string;
@@ -203,7 +216,7 @@ export interface ToolRecord {id:string;name:string;input?:string;result?:string;
 export interface ReportCheck {title:string;claim:string;toolId?:string}
 export interface Report {summary:string;stage:string;plan:string[];results:string[];checks:ReportCheck[];blockers:string[];next:string[];question:string}
 export interface Round {
-  failure?: { kind: 'execution' | 'session' | 'send' | 'unknown'; detail?: string };
+  failure?: { kind: 'execution' | 'session' | 'send' | 'unknown' | 'interrupted'; detail?: string };
   id: string;
   phase: string;
   startedAt: string;

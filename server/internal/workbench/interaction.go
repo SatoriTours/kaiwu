@@ -823,6 +823,9 @@ func PublishInteraction(st *State, req InteractionRequest) (InteractionRequest, 
 	if !ok || c.ProjectID != req.ProjectID || (req.TaskID != "" && c.TaskID != req.TaskID) {
 		return InteractionRequest{}, false, Missing()
 	}
+	if req.Source == SourceAgentUI && (c.Stop.Blocks() || (c.Stop != nil && c.Stop.RoundID == req.RoundID)) {
+		return InteractionRequest{}, false, Conflict("任务正在停止")
+	}
 	version := 1
 	for i := range c.Interactions {
 		existing := &c.Interactions[i]
@@ -968,6 +971,9 @@ func locateInteraction(st *State, cmd Command) (InteractionRequest, *Conversatio
 	c, ok := st.Conversations[cmd.ConversationID]
 	if !ok || c.ProjectID != cmd.ProjectID || (cmd.TaskID != "" && c.TaskID != cmd.TaskID) {
 		return InteractionRequest{}, nil, 0, Missing()
+	}
+	if c.Stop.Blocks() {
+		return InteractionRequest{}, nil, 0, Conflict("任务正在停止或退出尚未确认")
 	}
 	index := interactionIndex(c, cmd.RequestID)
 	if index < 0 {

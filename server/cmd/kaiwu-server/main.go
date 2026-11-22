@@ -11,12 +11,19 @@ import (
 
 	"github.com/SatoriTours/kaiwu/server/internal/app"
 	"github.com/SatoriTours/kaiwu/server/internal/config"
+	"github.com/SatoriTours/kaiwu/server/internal/executionenv"
 	"github.com/SatoriTours/kaiwu/server/internal/githubauth"
 )
 
 func run(ctx context.Context, lookupEnv func(string) (string, bool), stderr io.Writer) int {
 	// The hidden credential helper subcommand is routed before any
 	// configuration is read: git invokes the server binary itself.
+	if handled, err := executionenv.HandleLifecycleGate(ctx, os.Args[1:]); handled {
+		if err != nil {
+			return 1
+		}
+		return 0
+	}
 	if handled, err := githubauth.HandleCredentialCommand(os.Args[1:]); handled {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

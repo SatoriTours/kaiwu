@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"sync"
 )
 
 // The HTTPS credential bridge: the server process itself acts as the git
@@ -22,6 +21,8 @@ const (
 	helperSubcommand = "internal-git-credential"
 	envHelperFD      = "KAIWU_GITHUB_CREDENTIAL_FD"
 	envHelperHost    = "KAIWU_GITHUB_CREDENTIAL_HOST"
+	envHelperPipe    = "KAIWU_GITHUB_CREDENTIAL_PIPE"
+	maxTokenBytes    = 4096
 	envHelperBin     = "KAIWU_GITHUB_HELPER"
 )
 
@@ -35,8 +36,17 @@ func (r *Resolver) gitHTTPS(canonicalURL string) (GitCredential, error) {
 	if !ok || token == "" {
 		return cred, errors.New("服务未配置 GitHub Git 凭据")
 	}
+	if !validBridgeToken(token) {
+		return cred, errors.New("GitHub Git 凭据格式无效")
+	}
 	readEnd, writeEnd, e := os.Pipe()
 	if e != nil {
+		return cred, e
+	}
+	pipeIdentity, e := credentialPipeIdentity(readEnd)
+	if e != nil {
+		readEnd.Close()
+		writeEnd.Close()
 		return cred, e
 	}
 	self, e := r.helperProgram()
@@ -53,11 +63,11 @@ func (r *Resolver) gitHTTPS(canonicalURL string) (GitCredential, error) {
 		_, _ = io.WriteString(writeEnd, token+"\n")
 		_ = writeEnd.Close()
 	}()
-	cred.Files = []*os.File{readEnd}
 	cred.Env = []string{
 		envHelperBin + "=" + self,
 		envHelperFD + "=3",
 		envHelperHost + "=" + r.canonicalHost(),
+		envHelperPipe + "=" + pipeIdentity,
 	}
 	// The controlled helper is supplied as explicit git configuration, never
 	// through repository config: an empty helper value first resets git's
@@ -66,21 +76,16 @@ func (r *Resolver) gitHTTPS(canonicalURL string) (GitCredential, error) {
 	// subcommand word is part of the configuration value and the only value the
 	// child can add is "get".
 	cred.Config = []string{"credential.helper=", "credential.helper=!" + quoteHelper(self) + " " + helperSubcommand}
-	var closeOnce sync.Once
-	var closeErr error
-	cred.Close = func() error {
-		closeOnce.Do(func() {
-			// Writing already closed the write end; closing again only reports
-			// the harmless "already closed" case.
-			if e := writeEnd.Close(); e != nil && !errors.Is(e, os.ErrClosed) {
-				closeErr = e
-			}
-			if e := readEnd.Close(); e != nil && !errors.Is(e, os.ErrClosed) {
-				closeErr = errors.Join(closeErr, e)
-			}
-		})
+	cred.state = &credentialState{pipe: readEnd, closePipe: func() error {
+		var closeErr error
+		if e := writeEnd.Close(); e != nil && !errors.Is(e, os.ErrClosed) {
+			closeErr = e
+		}
+		if e := readEnd.Close(); e != nil && !errors.Is(e, os.ErrClosed) {
+			closeErr = errors.Join(closeErr, e)
+		}
 		return closeErr
-	}
+	}}
 	return cred, nil
 }
 
@@ -93,7 +98,9 @@ func HandleCredentialCommand(args []string) (handled bool, err error) {
 		return false, nil
 	}
 	env := map[string]string{envHelperHost: os.Getenv(envHelperHost), envHelperFD: os.Getenv(envHelperFD)}
-	token := func() (io.Reader, error) { return os.NewFile(3, "credential-pipe"), nil }
+	token := func() (io.Reader, error) {
+		return verifiedCredentialPipe(os.NewFile(3, "credential-pipe"), os.Getenv(envHelperPipe))
+	}
 	out, handled, e := credentialOutput(env, token, args, os.Stdin)
 	if e != nil {
 		return handled, e
@@ -196,15 +203,19 @@ func credentialOutput(env map[string]string, token func() (io.Reader, error), ar
 	if e != nil {
 		return "", true, e
 	}
-	line, e := bufio.NewReader(reader).ReadString('\n')
-	if e != nil && e != io.EOF {
-		return "", true, e
+	data, e := io.ReadAll(io.LimitReader(reader, maxTokenBytes+2))
+	if e != nil {
+		return "", true, errCredentialUnavailable
 	}
-	tokenValue := strings.TrimRight(line, "\r\n")
-	if tokenValue == "" {
-		return "", true, errors.New("credential 描述符内容为空")
+	tokenValue, terminated := strings.CutSuffix(string(data), "\n")
+	if !terminated || !validBridgeToken(tokenValue) {
+		return "", true, errCredentialUnavailable
 	}
 	return "username=x-access-token\npassword=" + tokenValue + "\n", true, nil
+}
+
+func validBridgeToken(value string) bool {
+	return value != "" && len(value) <= maxTokenBytes && !strings.ContainsAny(value, "\x00\r\n")
 }
 
 // helperProgram returns the credential helper program path: the running service

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"sync"
 )
 
 // Credential references are a fixed set; unknown references are refused.
@@ -45,8 +47,6 @@ type Resolver struct {
 	host       string
 }
 
-// GitCredential carries only non-secret plumbing for one remote operation.
-// Files are passed as extra files to the git process (the credential pipe).
 const (
 	// maxArrayFields and maxArrayValues bound the array-valued capability fields
 	// git may send on a 401 challenge.
@@ -56,14 +56,62 @@ const (
 	maxCredentialBytes = 64 << 10
 )
 
+// GitCredential carries non-secret plumbing for one Git process. Copies
+// share the same single-use launch and close state.
 type GitCredential struct {
-	Env   []string
-	Files []*os.File
+	Env []string
 	// Config carries explicit git configuration for this invocation only. It is
 	// how the controlled credential helper is installed without touching any
 	// repository configuration.
 	Config []string
-	Close  func() error
+	state  *credentialState
+}
+
+var errCredentialUnavailable = errors.New("Git 凭据载体不可用或已使用")
+
+type credentialState struct {
+	mu           sync.Mutex
+	used, closed bool
+	pipe         *os.File
+	closePipe    func() error
+	closeErr     error
+}
+
+// Start holds the same lock as Close across cmd.Start. Only this method can
+// attach the pipe as fd 3; additional files (such as a lease) follow it.
+func (c GitCredential) Start(cmd *exec.Cmd) error {
+	s := c.state
+	if s == nil || cmd == nil {
+		return errCredentialUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.used || s.closed {
+		return errCredentialUnavailable
+	}
+	s.used = true // a failed exec is not reusable either
+	if s.pipe != nil {
+		original := cmd.ExtraFiles
+		cmd.ExtraFiles = append([]*os.File{s.pipe}, original...)
+		defer func() { cmd.ExtraFiles = original }()
+	}
+	return cmd.Start()
+}
+
+func (c GitCredential) Close() error {
+	s := c.state
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed {
+		s.closed = true
+		if s.closePipe != nil {
+			s.closeErr = s.closePipe()
+		}
+	}
+	return s.closeErr
 }
 
 func New(cfg Config) (*Resolver, error) {
@@ -109,7 +157,8 @@ func EnvAllowlist() []string {
 		"SSH_AUTH_SOCK",
 		"KAIWU_GITHUB_HELPER",
 		"KAIWU_GITHUB_CREDENTIAL_FD",
-		"KAIWU_GITHUB_CREDENTIAL_HOST",
+		envHelperHost,
+		envHelperPipe,
 	}
 }
 

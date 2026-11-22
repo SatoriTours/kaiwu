@@ -51,7 +51,7 @@ func (m *Manager) AcquirePreviewLease(ctx context.Context, taskID string) (previ
 	if !ok || x.Workspace == "" || c.RunState == "starting" || c.RunState == "running" || workbench.TaskMerging(st, taskID) {
 		return nil, workbench.Conflict("任务开发或合并中，不能接管预览")
 	}
-	l, e := acquireExecutionLease(x.Workspace)
+	l, e := m.acquireTaskLease(x.Workspace)
 	if e != nil {
 		return nil, e
 	}

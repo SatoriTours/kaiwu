@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -11,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
+
+	"github.com/SatoriTours/kaiwu/server/internal/workbench"
 )
 
 type executionLease struct {
@@ -41,10 +45,68 @@ func (l *executionLease) inheritedFile() *os.File { return l.file }
 func acquireExecutionLease(workspace string) (*executionLease, error) {
 	return acquireLease(filepath.Dir(workspace), "execution.lock", "process-owner.json")
 }
+
+func (l *executionLease) lifecycleLock(parent string) (workbench.LifecycleLock, error) {
+	if l == nil || !l.unused() {
+		return workbench.LifecycleLock{}, errors.New("原租约仍绑定旧执行者")
+	}
+	parent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return workbench.LifecycleLock{}, err
+	}
+	return lifecycleFileKey(l.file, parent)
+}
+
+func lifecycleFileKey(file *os.File, parent string) (workbench.LifecycleLock, error) {
+	var f syscall.Stat_t
+	if err := syscall.Fstat(int(file.Fd()), &f); err != nil {
+		return workbench.LifecycleLock{}, err
+	}
+	return workbench.LifecycleLock{Path: filepath.Join(parent, "execution.lock"), Device: uint64(f.Dev), Inode: f.Ino}, nil
+}
+
+// All task worktree consumers use this check under the same original flock.
+func (m *Manager) acquireTaskLease(workspace string) (*executionLease, error) {
+	parent, err := filepath.EvalSymlinks(filepath.Dir(workspace))
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
+	defer cancel()
+	return openLeaseChecked(parent, "execution.lock", "process-owner.json", true, func(f *os.File) error {
+		key, err := lifecycleFileKey(f, parent)
+		if err != nil {
+			return err
+		}
+		return m.store.CheckLifecycleWriter(ctx, key)
+	})
+}
+
 func acquireProjectMergeLease(commonDir string) (*executionLease, error) {
 	return acquireLease(commonDir, "kaiwu-merge.lock", "kaiwu-merge-owner.json")
 }
 func acquireLease(parent, lockName, markerName string) (*executionLease, error) {
+	return openLease(parent, lockName, markerName, true)
+}
+
+// probeExecutionLease checks both the flock and the durable owner, without
+// writing an unknown launch marker or signaling any PID from storage.
+func probeExecutionLease(path string) error {
+	if _, err := os.Lstat(path); os.IsNotExist(err) {
+		return nil
+	}
+	l, err := openLease(path, "execution.lock", "process-owner.json", false)
+	if err != nil {
+		return err
+	}
+	return l.file.Close()
+}
+
+func openLease(parent, lockName, markerName string, reserve bool) (*executionLease, error) {
+	return openLeaseChecked(parent, lockName, markerName, reserve, nil)
+}
+
+func openLeaseChecked(parent, lockName, markerName string, reserve bool, check func(*os.File) error) (*executionLease, error) {
 	f, e := os.OpenFile(filepath.Join(parent, lockName), os.O_RDWR|os.O_CREATE, 0600)
 	if e != nil {
 		return nil, e
@@ -60,6 +122,11 @@ func acquireLease(parent, lockName, markerName string) (*executionLease, error) 
 			_ = f.Close()
 		}
 	}()
+	if check != nil {
+		if err := check(f); err != nil {
+			return nil, err
+		}
+	}
 	boot, e := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if e != nil {
 		return nil, errors.New("无法核实执行进程归属")
@@ -94,8 +161,10 @@ func acquireLease(parent, lockName, markerName string) (*executionLease, error) 
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
-	if e = l.writeOwner(0); e != nil {
-		return nil, e
+	if reserve {
+		if e = l.writeOwner(0); e != nil {
+			return nil, e
+		}
 	}
 	accepted = true
 	return l, nil
@@ -308,3 +377,21 @@ func (l *executionLease) release(confirmed bool) error {
 }
 
 func processGroupGone(pid int) bool { gone, e := groupAbsent(pid); return e == nil && gone }
+
+// releaseStopped never drops the lock when either group or marker cleanup
+// remains unproven. Unlike release, it is not a service teardown path.
+func (l *executionLease) releaseStopped() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed || l.poison || (l.attempted && !l.groupKnown) {
+		return errGroupUnproven
+	}
+	if l.groupKnown && !processGroupGone(l.groupPID) {
+		return errGroupUnproven
+	}
+	if err := os.Remove(l.marker); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	l.closed = true
+	return l.file.Close()
+}

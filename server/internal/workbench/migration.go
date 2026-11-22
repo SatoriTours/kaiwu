@@ -10,7 +10,7 @@ func migrate(db *sql.DB) error {
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 5 {
+	if version > 6 {
 		return errors.New("database schema is newer than this server")
 	}
 	if _, err := db.Exec("PRAGMA busy_timeout=5000"); err != nil {
@@ -47,7 +47,11 @@ func migrate(db *sql.DB) error {
  CREATE TABLE IF NOT EXISTS runtime_runs (run_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, conversation_id TEXT NOT NULL, task_id TEXT NOT NULL, kind TEXT NOT NULL, writer INTEGER NOT NULL CHECK(writer IN (0,1)), phase TEXT NOT NULL, version INTEGER NOT NULL CHECK(version>0), body BLOB NOT NULL);
  CREATE UNIQUE INDEX IF NOT EXISTS runtime_pi_conversation ON runtime_runs(conversation_id) WHERE kind='pi' AND phase!='stopped';
  CREATE UNIQUE INDEX IF NOT EXISTS runtime_task_writer ON runtime_runs(project_id,task_id) WHERE writer=1 AND phase!='stopped';
- PRAGMA user_version=5;`)
+ CREATE TABLE IF NOT EXISTS lifecycle_writers (run_id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, lock_path TEXT NOT NULL, lock_node TEXT NOT NULL, phase TEXT NOT NULL, body BLOB NOT NULL);
+ CREATE UNIQUE INDEX IF NOT EXISTS lifecycle_writer_conversation ON lifecycle_writers(conversation_id) WHERE phase!='exited';
+ CREATE UNIQUE INDEX IF NOT EXISTS lifecycle_writer_path ON lifecycle_writers(lock_path) WHERE phase!='exited';
+ CREATE UNIQUE INDEX IF NOT EXISTS lifecycle_writer_inode ON lifecycle_writers(lock_node) WHERE phase!='exited';
+ PRAGMA user_version=6;`)
 	if err != nil {
 		return err
 	}

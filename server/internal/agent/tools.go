@@ -29,10 +29,14 @@ func (m *Manager) recordTool(id, kind string, raw json.RawMessage, roundIDs ...s
 		return nil
 	}
 	return m.store.Update(func(st *workbench.State) error {
+		c := st.Conversations[id]
 		_, x, ok := executionFor(*st, id)
 		roundID := ""
 		if len(roundIDs) > 0 {
 			roundID = roundIDs[0]
+		}
+		if c.Stop.Blocks() || (c.Stop != nil && c.Stop.RoundID == roundID) {
+			return workbench.Conflict("任务正在停止或已停止")
 		}
 		workbench.UpdateRound(st, id, roundID, func(r *workbench.Round) {
 			index := -1

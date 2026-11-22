@@ -135,14 +135,6 @@ func (m *Manager) prepareDevelopment(c workbench.Conversation, entry *instance, 
 		return e
 	}
 	m.mu.Lock()
-	if entry.lease == nil {
-		lease, err := acquireExecutionLease(prepared.Workspace)
-		if err != nil {
-			m.mu.Unlock()
-			return err
-		}
-		entry.lease = lease
-	}
 	old := entry.client
 	changed := old != nil && entry.workspace != prepared.Workspace
 	done := entry.consumerDone
@@ -166,9 +158,16 @@ func (m *Manager) prepareDevelopment(c workbench.Conversation, entry *instance, 
 			}
 		}
 		m.mu.Lock()
+		if entry.lease != nil {
+			if e := entry.lease.releaseStopped(); e != nil {
+				m.mu.Unlock()
+				return e
+			}
+			entry.lease = nil
+		}
 		entry.client = nil
 		entry.consumerDone = nil
-		entry.dead = false
+		entry.dead = entry.stopping
 		entry.runID = ""
 		m.mu.Unlock()
 		// The recycled process cannot answer an old dialog.
@@ -178,6 +177,14 @@ func (m *Manager) prepareDevelopment(c workbench.Conversation, entry *instance, 
 		})
 	}
 	m.mu.Lock()
+	if entry.lease == nil {
+		lease, err := m.acquireTaskLease(prepared.Workspace)
+		if err != nil {
+			m.mu.Unlock()
+			return err
+		}
+		entry.lease = lease
+	}
 	entry.workspace = prepared.Workspace
 	m.mu.Unlock()
 	return nil

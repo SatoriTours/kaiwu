@@ -29,3 +29,10 @@ func acquireProjectMergeLease(string) (*executionLease, error) {
 }
 
 func processGroupGone(int) bool { return false }
+
+func probeExecutionLease(string) error        { return errors.New("execution is unsupported") }
+func (*executionLease) releaseStopped() error { return errors.New("execution is unsupported") }
+
+func (*Manager) acquireTaskLease(string) (*executionLease, error) {
+	return nil, errors.New("execution is unsupported")
+}

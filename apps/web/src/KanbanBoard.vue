@@ -22,6 +22,7 @@ const props = defineProps<{
   mobileTopic: string;
   online: boolean;
   pending: Record<string, boolean>;
+  stopBlocked: Record<string, boolean>;
   conversations: Record<string, Conversation>;
 }>();
 const emit = defineEmits<{
@@ -61,7 +62,7 @@ function closeMenu() {
   openMenu.value = '';
   if (restoreFocus && menuTrigger?.isConnected) menuTrigger.focus({ preventScroll: true });
 }
-function completion(task:Task){return createCompletionIntent({task,conversation:props.conversations[task.conversationId],execution:props.executions[task.executionId??''],delivery:props.deliveries?.[task.id],online:props.online,pending:props.pending[task.conversationId]})}
+function completion(task:Task){return createCompletionIntent({task,conversation:props.conversations[task.conversationId],execution:props.executions[task.executionId??''],delivery:props.deliveries?.[task.id],online:props.online,pending:props.pending[task.conversationId] || props.stopBlocked[task.conversationId]})}
 async function toggleMenu(id: string, event: MouseEvent) {
   menuTrigger = event.currentTarget as HTMLElement;
   openMenu.value = openMenu.value === id ? '' : id;
@@ -269,7 +270,7 @@ function actionLabel(task: Task) {
                 class="merge-task"
                 aria-label="合并到主分支"
                 :title="git[task.id]?.reason || '合并到主分支'"
-                :disabled="!online || task.status === 'running' || presentation(task).status === 'waiting_user'"
+                :disabled="!online || stopBlocked[task.conversationId] || task.status === 'running' || presentation(task).status === 'waiting_user'"
                 @click.stop="emit('merge', task)"
               >
                 <MergeIcon />
@@ -285,7 +286,7 @@ function actionLabel(task: Task) {
                 "
                 :disabled="
                   presentation(task).status !== 'waiting_user' && (!online ||
-                  pending[task.conversationId] ||
+                  stopBlocked[task.conversationId] || pending[task.conversationId] ||
                   task.status === 'running' ||
                   (['idle', 'failed', 'interrupted'].includes(presentation(task).status) &&
                     ['starting', 'running'].includes(

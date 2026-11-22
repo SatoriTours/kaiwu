@@ -9,7 +9,8 @@
     "build": "vue-tsc --noEmit && vite build && node scripts/copy-build.mjs",
     "test:browser": "playwright test",
     "test:managed-projects": "playwright test --config playwright.managed-projects.config.ts",
-    "test:chat-turn": "node tests/chat-turn.run.mjs"
+    "test:chat-turn": "node tests/chat-turn.run.mjs",
+    "test:stop-task": "playwright test --config playwright.stop-task.config.ts"
   },
   "dependencies": {
     "@xterm/addon-fit": "0.11.0",

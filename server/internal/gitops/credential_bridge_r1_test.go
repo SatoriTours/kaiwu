@@ -2,13 +2,12 @@ package gitops
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,9 +37,10 @@ func loopbackResolver(t *testing.T, host, token string) *githubauth.Resolver {
 // capability[]/wwwauth[] arrays, through the controlled helper.
 func real401(t *testing.T, token string, withBridge bool) (authOK bool, gitOut string, gitErr error) {
 	t.Helper()
+	var authenticated atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if u, p, ok := r.BasicAuth(); ok && u == "x-access-token" && p == token {
-			authOK = true
+			authenticated.Store(true)
 			// Serve a valid empty upload-pack advertisement so git can finish the
 			// whole authenticated flow, including its trailing helper store call.
 			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
@@ -57,14 +57,14 @@ func real401(t *testing.T, token string, withBridge bool) (authOK bool, gitOut s
 	url := server.URL + "/o/r.git"
 	var config []string
 	var env []string
-	var files []*os.File
+	var credential *githubauth.GitCredential
 	if withBridge {
 		cred, e := loopbackResolver(t, host, token).Git(context.Background(), githubauth.RefHTTPS, "https://"+host+"/o/r.git")
 		if e != nil {
 			t.Fatalf("resolve: %v", e)
 		}
 		defer func() { _ = cred.Close() }()
-		config, env, files = cred.Config, cred.Env, cred.Files
+		config, env, credential = cred.Config, cred.Env, &cred
 	} else {
 		// Allow the self-signed loopback certificate only; no credential config.
 		env = append(env, "GIT_SSL_NO_VERIFY=1")
@@ -73,18 +73,19 @@ func real401(t *testing.T, token string, withBridge bool) (authOK bool, gitOut s
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", bridgeArgs(dir, config, "clone", "--no-checkout", url, filepath.Join(dir, "clone"))...)
 	cmd.Env = append(append(Env(), env...), "GIT_SSL_NO_VERIFY=1")
-	cmd.ExtraFiles = files
-	out, e := cmd.CombinedOutput()
-	return authOK, string(out), e
+	start := cmd.Start
+	if credential != nil {
+		start = func() error { return credential.Start(cmd) }
+	}
+	out, e := runCredentialTest(cmd, start)
+	return authenticated.Load(), out, e
 }
 
 // C1: git really sends legitimate repeated array fields on a 401. Rejecting them
 // as "duplicate" breaks the first authentication of any private repository.
 func TestCredentialBridgeAcceptsGit401Arrays(t *testing.T) {
 	token := "fake-token-not-a-real-credential"
-	if _, e := loopbackResolver(t, "127.0.0.1:1", token).Git(context.Background(), githubauth.RefHTTPS, "https://127.0.0.1:1/o/r.git"); e != nil {
-		t.Fatalf("loopback resolve: %v", e)
-	}
+
 	ok, out, err := real401(t, token, true)
 	if !ok || strings.Contains(out, token) {
 		t.Fatalf("C1 FINDING: real 401 handshake did not authenticate (auth=%v): %s", ok, out)
@@ -94,95 +95,76 @@ func TestCredentialBridgeAcceptsGit401Arrays(t *testing.T) {
 	}
 }
 
-// A mixed request that claims github.com in url= but another host in host= must
-// never be answered with a credential.
+// Git normalizes url= into protocol/host and strips path by default. The
+// real helper rejects conflicts that survive as a disallowed effective target;
+// raw mixing that Git erased is tested directly at the helper boundary.
 func TestCredentialBridgeRejectsMixedHostFields(t *testing.T) {
-	token := "fake-token-not-a-real-credential"
-	bin := realServerBinary(t)
-	r, e := githubauth.New(githubauth.Config{Lookup: func(k string) (string, bool) {
-		if k == "KAIWU_GITHUB_GIT_TOKEN" {
-			return token, true
-		}
-		return "", false
-	}, Executable: func() (string, error) { return bin, nil }})
-	if e != nil {
-		t.Fatal(e)
-	}
-	cred, e := r.Git(context.Background(), githubauth.RefHTTPS, "https://github.com/owner/repo.git")
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer func() { _ = cred.Close() }()
-	for _, stdin := range []string{
-		"url=https://github.com/o/r.git\nhost=evil.example\n\n",
-		"url=https://github.com/o/r.git\nprotocol=http\n\n",
-		"url=https://github.com/o/r.git\npath=other/repo.git\n\n",
-		"protocol=https\nhost=github.com\nurl=https://github.com/o/r.git\n\n",
+	const token = "fake-token-not-a-real-credential"
+	for _, tc := range []struct{ name, stdin string }{
+		{"host", "url=https://github.com/o/r.git\nhost=example.invalid\n\n"},
+		{"scheme", "url=https://github.com/o/r.git\nprotocol=http\n\n"},
 	} {
-		out, e := fill(t, t.TempDir(), cred, stdin)
-		if e == nil || strings.Contains(out, token) {
-			t.Fatalf("C2 FINDING: mixed request answered: %q %v", stdin, e)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			cred := bridgeCredential(t, token)
+			defer cred.Close()
+			out, err := fill(t, t.TempDir(), cred, tc.stdin)
+			if err == nil || strings.Contains(out, "password=") {
+				t.Fatalf("Git accepted a disallowed effective target: %v", err)
+			}
+		})
 	}
 }
 
-// The controlled pipe is single-use: a second get must fail closed quickly
-// rather than block while the parent waits for git to exit.
+func TestCredentialBridgeGitNormalizesApprovedTarget(t *testing.T) {
+	const token = "fake-token-not-a-real-credential"
+	for _, tc := range []struct{ name, stdin string }{
+		{"path omitted by Git", "url=https://github.com/o/r.git\npath=other/repo.git\n\n"},
+		{"URL parsed by Git", "protocol=https\nhost=github.com\nurl=https://github.com/o/r.git\n\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cred := bridgeCredential(t, token)
+			defer cred.Close()
+			out, err := fill(t, t.TempDir(), cred, tc.stdin)
+			if err != nil || !strings.Contains(out, "password="+token) {
+				t.Fatalf("Git did not produce the approved host/scheme request: %v", err)
+			}
+		})
+	}
+}
+
+// A second Git process must not be launched with the same credential, even
+// while the object is open. The helper's pipe is independently single-use.
 func TestCredentialBridgeSecondGetFailsClosed(t *testing.T) {
-	token := "fake-token-not-a-real-credential"
+	const token = "fake-token-not-a-real-credential"
 	cred := bridgeCredential(t, token)
-	defer func() { _ = cred.Close() }()
+	defer cred.Close()
 	dir := t.TempDir()
-	// Both invocations share the very same pipe; nothing is closed in between, so
-	// the probe shows the pipe itself is single-use rather than exec failing.
-	run := func() (string, error) {
-		cmd := exec.Command("git", bridgeArgs(dir, cred.Config, "credential", "fill")...)
-		cmd.Env = append(Env(), cred.Env...)
-		cmd.Stdin = strings.NewReader("protocol=https\nhost=github.com\n\n")
-		cmd.ExtraFiles = cred.Files
-		out, e := cmd.CombinedOutput()
-		return string(out), e
+	input := "protocol=https\nhost=github.com\n\n"
+	if out, err := fill(t, dir, cred, input); err != nil || !strings.Contains(out, "password="+token) {
+		t.Fatalf("first Git start did not receive the fixture credential: %v", err)
 	}
-	if out, e := run(); e != nil || !strings.Contains(out, "password=") {
-		t.Fatalf("first get: %v %q", e, out)
-	}
-	done := make(chan struct{})
-	var out string
-	var err error
-	go func() { out, err = run(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(20 * time.Second):
-		t.Fatal("FD FINDING: second get blocked instead of failing closed")
-	}
-	if err == nil || strings.Contains(out, token) {
-		t.Fatalf("second get served a credential: %q %v", out, err)
+	if out, err := fill(t, dir, cred, input); err == nil || out != "" {
+		t.Fatalf("second start was not refused before Git launch: %v", err)
 	}
 }
 
-var _ = fmt.Sprintf
-
-// Git calls store/erase after a real authentication. They must be harmless
-// no-ops that never read the token pipe and never write a credential anywhere.
+// A real Git approve/reject must not read or write a credential via the
+// helper's store/erase paths.
 func TestCredentialBridgeStoreAndEraseAreNoOps(t *testing.T) {
-	token := "fake-token-not-a-real-credential"
-	cred := bridgeCredential(t, token)
-	defer func() { _ = cred.Close() }()
-	// "git credential approve/reject" is what really drives the helper's
-	// store/erase operations; the helper protocol has no separate git subcommand
-	// for them.
+	const token = "fake-token-not-a-real-credential"
 	for _, op := range []string{"approve", "reject"} {
-		cmd := exec.Command("git", bridgeArgs(t.TempDir(), cred.Config, "credential", op)...)
-		cmd.Env = append(Env(), cred.Env...)
-		cmd.Stdin = strings.NewReader("protocol=https\nhost=github.com\nusername=x-access-token\npassword=" + token + "\n\n")
-		cmd.ExtraFiles = cred.Files
-		out, e := cmd.CombinedOutput()
-		if e != nil || len(out) != 0 || strings.Contains(string(out), token) {
-			t.Fatalf("%s was not a silent no-op: %v %q", op, e, out)
-		}
-	}
-	// The token must still be available: a no-op never consumes the pipe.
-	if out, e := fill(t, t.TempDir(), cred, "protocol=https\nhost=github.com\n\n"); e != nil || !strings.Contains(out, "password="+token) {
-		t.Fatalf("pipe was consumed by store/erase: %v", e)
+		t.Run(op, func(t *testing.T) {
+			cred := bridgeCredential(t, token)
+			defer cred.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "git", bridgeArgs(t.TempDir(), cred.Config, "credential", op)...)
+			cmd.Env = append(Env(), cred.Env...)
+			cmd.Stdin = strings.NewReader("protocol=https\nhost=github.com\nusername=x-access-token\npassword=" + token + "\n\n")
+			out, err := runCredentialTest(cmd, func() error { return cred.Start(cmd) })
+			if err != nil || out != "" {
+				t.Fatalf("%s was not a silent no-op: %v", op, err)
+			}
+		})
 	}
 }

@@ -39,7 +39,7 @@ func (m *Manager) RecoverMerges(ctx context.Context) error {
 		if e != nil {
 			continue
 		}
-		taskLease, e := acquireExecutionLease(x.Workspace)
+		taskLease, e := m.acquireTaskLease(x.Workspace)
 		if e != nil {
 			_ = projectLease.release(true)
 			continue

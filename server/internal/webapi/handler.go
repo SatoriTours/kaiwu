@@ -249,7 +249,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		respond(w, 200, map[string]any{"creations": items})
 	case r.URL.Path == "/api/snapshot" && r.Method == "GET":
-		respond(w, 200, map[string]any{"state": h.store.Snapshot(), "capabilities": map[string]bool{"managedProjects": h.cfg.ManagedProjects && h.cfg.ProjectsRoot != "", "git": h.cfg.Git != nil, "merge": h.cfg.Git != nil && pirpc.ProcessGroupsSupported(), "agent": h.cfg.AgentAvailable, "execution": h.cfg.AgentAvailable && pirpc.ProcessGroupsSupported(), "interactions": true}})
+		respond(w, 200, map[string]any{"state": h.store.Snapshot(), "capabilities": map[string]bool{"managedProjects": h.cfg.ManagedProjects && h.cfg.ProjectsRoot != "", "git": h.cfg.Git != nil, "merge": h.cfg.Git != nil && pirpc.ProcessGroupsSupported(), "agent": h.cfg.AgentAvailable, "execution": h.cfg.AgentAvailable && pirpc.ProcessGroupsSupported(), "interactions": true, "stopTask": h.stopTaskAvailable()}})
 	case r.URL.Path == "/api/logout" && r.Method == "POST":
 		c, _ := r.Cookie("kaiwu_session")
 		if err := h.store.RevokeLogin(credentialHash(c.Value)); err != nil {
@@ -314,9 +314,33 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: "kaiwu_session", Value: key, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(lifetime.Seconds()), Expires: expires})
 	respond(w, 200, map[string]bool{"ok": true})
 }
+
+type taskStopper interface {
+	SupportsTaskStop() bool
+	StopTask(workbench.Command) (workbench.Receipt, error)
+}
+
+func (h *handler) stopTaskAvailable() bool {
+	stopper, ok := h.agent.(taskStopper)
+	return ok && pirpc.ProcessGroupsSupported() && stopper.SupportsTaskStop()
+}
+
 func (h *handler) command(w http.ResponseWriter, r *http.Request) {
 	var c workbench.Command
 	if !decode(w, r, &c) {
+		return
+	}
+	if c.Type == "stop_task" {
+		if !h.stopTaskAvailable() {
+			fail(w, 503, "stop_task_unavailable", "当前服务不支持停止任务轮次")
+			return
+		}
+		r, err := h.agent.(taskStopper).StopTask(c)
+		if err != nil {
+			h.failure(w, err)
+			return
+		}
+		respond(w, 202, r)
 		return
 	}
 	if !interactionAnswerGuard(w, c) {
@@ -474,6 +498,14 @@ func (h *handler) command(w http.ResponseWriter, r *http.Request) {
 		h.failure(w, err)
 		return
 	}
+	if c.Type == "start_task" || c.Type == "send_message" || c.Type == "resume" {
+		if recoverer, ok := h.agent.(interface{ RecoverLifecycleForIntent(workbench.Command) error }); ok {
+			if err := recoverer.RecoverLifecycleForIntent(c); err != nil {
+				h.failure(w, err)
+				return
+			}
+		}
+	}
 	receipt, e := h.store.PreparedCommand(c, prepare)
 	if e != nil {
 		h.failure(w, e)
@@ -501,6 +533,9 @@ func (h *handler) command(w http.ResponseWriter, r *http.Request) {
 		if e != nil {
 			_ = h.store.Update(func(st *workbench.State) error {
 				v := st.Conversations[receipt.ConversationID]
+				if v.RunState != "starting" || v.Stop.Blocks() || workbench.ActiveRoundID(v) != receipt.CreatedID {
+					return workbench.Conflict("启动已取消或轮次已切换")
+				}
 				v.RunState = "failed"
 				v.Error = "会话未启动，请检查配置后再次发送"
 				for i := range v.Messages {

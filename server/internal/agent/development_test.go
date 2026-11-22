@@ -318,3 +318,65 @@ func TestNewMessageRestoresOriginalTaskAutomatically(t *testing.T) {
 		t.Fatal("new instruction missing")
 	}
 }
+
+// Historical store-level guard, superseded for disconnect coverage by the real
+// /api/socket test in webapi. It only proves an unsubscribed notifier cannot
+// cancel work; it is not a client connection test.
+func TestStoreUnsubscribeDoesNotCancelRunningDevelopment(t *testing.T) {
+	m, _, _, _ := workspaceFixture(t)
+	s := m.store
+	command := func(c workbench.Command) workbench.Receipt {
+		t.Helper()
+		c.Revision = s.Snapshot().Revision
+		r, e := s.Command(c)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r
+	}
+	task := command(workbench.Command{OperationID: "disc-task", Type: "add_task", ProjectID: "p", Title: "断连开发", Request: "实现固定文件"}).CreatedID
+	conv := s.Snapshot().Tasks[task].ConversationID
+	_ = s.Update(func(st *workbench.State) error {
+		c := st.Conversations[conv]
+		c.Profile = workbench.Profile{Provider: "fake", Model: "fake"}
+		st.Conversations[conv] = c
+		return nil
+	})
+	exe, _ := os.Executable()
+	m.cfg.Program = exe
+	m.cfg.BaseArgs = []string{"-test.run=TestFakePi", "--"}
+	m.cfg.ExtraEnv = []string{"KAIWU_AGENT_HELPER=1"}
+	// The event socket is a notification channel. Dropping it, exactly like a
+	// closed browser tab, must not cancel or truncate the running work.
+	_, unsubscribe := s.Subscribe()
+	start := command(workbench.Command{OperationID: "disc-start", Type: "start_task", ProjectID: "p", TaskID: task, ConversationID: conv})
+	if e := m.Send(conv, start.CreatedID); e != nil {
+		t.Fatal(e)
+	}
+	running := false
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); {
+		if state := s.Snapshot().Conversations[conv].RunState; state == "running" {
+			running = true
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	unsubscribe()
+	if !running {
+		t.Fatal("run did not start before the client disconnected")
+	}
+	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); {
+		if s.Snapshot().Conversations[conv].RunState == "idle" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	st := s.Snapshot()
+	x := st.Executions[st.Tasks[task].ExecutionID]
+	if st.Conversations[conv].RunState != "idle" || st.Tasks[task].Status != "needs_confirmation" || x.Phase != "awaiting_review" {
+		t.Fatalf("disconnect interrupted work: %q %q %q", st.Conversations[conv].RunState, st.Tasks[task].Status, x.Phase)
+	}
+	if _, e := os.Stat(filepath.Join(x.Workspace, "kaiwu-fixture-result.txt")); e != nil {
+		t.Fatal("worktree change lost after client disconnect", e)
+	}
+}

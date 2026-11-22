@@ -145,6 +145,12 @@ func main() {
 			if os.Getenv("OPENAI_API_KEY") != "" {
 				os.Exit(4)
 			}
+			// Failure-mode fixture: the helper dies before settling while the
+			// provider detail stays on stderr only.
+			if strings.Contains(fmt.Sprint(c["message"]), "__TITLE_EXIT__") {
+				fmt.Fprintln(os.Stderr, "provider rejected: 401 invalid api key sk-live-SECRET")
+				os.Exit(9)
+			}
 			titleReply = strings.TrimSpace(strings.Split(fmt.Sprint(c["message"]), "\n")[0])
 			titleReply = strings.TrimPrefix(strings.Split(titleReply, "，")[0], "请帮我")
 			if strings.Contains(fmt.Sprint(c["message"]), "核心需求是") {
@@ -155,8 +161,29 @@ func main() {
 		}
 		if c["type"] == "prompt" {
 			time.Sleep(150 * time.Millisecond)
+			if capture := os.Getenv("KAIWU_AGENT_PROMPT_CAPTURE"); capture != "" {
+				if fh, err := os.OpenFile(capture, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600); err == nil {
+					_ = json.NewEncoder(fh).Encode(map[string]any{"message": c["message"], "pid": os.Getpid()})
+					_ = fh.Close()
+				}
+			}
 			if c["message"] == "__DISCONNECT_FIXTURE__" {
 				os.Exit(0)
+			}
+			// Bounded barrier: the server accepted the prompt and this helper is
+			// mid-run until the test releases it. Expiring loudly stops a stuck
+			// fixture from passing as a slow but successful run.
+			if barrier := os.Getenv("KAIWU_AGENT_BARRIER"); barrier != "" {
+				deadline := time.Now().Add(5 * time.Second)
+				for {
+					if _, err := os.Stat(barrier); err == nil {
+						break
+					}
+					if time.Now().After(deadline) {
+						os.Exit(12)
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
 			}
 			promptText := fmt.Sprint(c["message"])
 			chunks := []string{fmt.Sprintf("[隔离协议测试] 已收到：%v", c["message"])}

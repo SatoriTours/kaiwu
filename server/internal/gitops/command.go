@@ -50,6 +50,7 @@ var withheldEnv = map[string]bool{
 	"KAIWU_GITHUB_HELPER":          true,
 	"KAIWU_GITHUB_CREDENTIAL_FD":   true,
 	"KAIWU_GITHUB_CREDENTIAL_HOST": true,
+	"KAIWU_GITHUB_CREDENTIAL_PIPE": true,
 	"SSH_AUTH_SOCK":                true,
 	"GIT_ASKPASS":                  true,
 	"SSH_ASKPASS":                  true,

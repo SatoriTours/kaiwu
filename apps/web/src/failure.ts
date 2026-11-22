@@ -33,6 +33,7 @@ export function failureView(
   const latestUser = conversation.messages?.filter(m => m.role === "user").at(-1);
   const isLatest = latestUser?.id === user.id;
   const persisted = round?.failure;
+  if (persisted?.kind === "interrupted") return undefined; // An explicit stop is not a failed send or a retry invitation.
   const failedRound = !!round && FAILED.includes(round.phase);
   // A new running round must not inherit a previous conversation-level error.
   if (!persisted && round && !failedRound) return undefined;

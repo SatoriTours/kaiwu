@@ -81,7 +81,7 @@ func TestGitHubCredentialScopes(t *testing.T) {
 		if !hasHelper || !hasFD || !hasHost {
 			t.Fatalf("bridge env incomplete: %v", cred.Env)
 		}
-		if len(cred.Files) != 1 || cred.Files[0] == nil {
+		if cred.state == nil || cred.state.pipe == nil {
 			t.Fatal("credential pipe must be passed as an extra file")
 		}
 	})
@@ -185,7 +185,7 @@ func TestCredentialBridge(t *testing.T) {
 			k, v, _ := strings.Cut(kv, "=")
 			env[k] = v
 		}
-		return credentialOutput(env, func() (io.Reader, error) { return cred.Files[0], nil }, args, strings.NewReader(stdin))
+		return credentialOutput(env, func() (io.Reader, error) { return cred.state.pipe, nil }, args, strings.NewReader(stdin))
 	}
 
 	t.Run("helper answers the frozen host", func(t *testing.T) {

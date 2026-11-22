@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/SatoriTours/kaiwu/server/internal/githubauth"
 )
@@ -76,15 +78,26 @@ func bridgeCredential(t *testing.T, token string) githubauth.GitCredential {
 // fill runs the production argv/env combination and returns the helper output.
 func fill(t *testing.T, dir string, cred githubauth.GitCredential, stdin string) (string, error) {
 	t.Helper()
-	cmd := exec.Command("git", bridgeArgs(dir, cred.Config, "credential", "fill")...)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", bridgeArgs(dir, cred.Config, "credential", "fill")...)
 	cmd.Env = append(Env(), cred.Env...)
 	cmd.Stdin = strings.NewReader(stdin)
-	cmd.ExtraFiles = cred.Files
-	out, e := cmd.CombinedOutput()
-	if cred.Close != nil {
-		defer func() { _ = cred.Close() }()
+	start := cmd.Start
+	if len(cred.Config) > 0 {
+		start = func() error { return cred.Start(cmd) }
 	}
-	return string(out), e
+	return runCredentialTest(cmd, start)
+}
+
+func runCredentialTest(cmd *exec.Cmd, start func() error) (string, error) {
+	var output bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &output, &output
+	if err := start(); err != nil {
+		return "", err
+	}
+	err := cmd.Wait()
+	return output.String(), err
 }
 
 // The real service helper answers a genuine git credential fill with the
@@ -180,12 +193,12 @@ func TestCredentialBridgePipeIsSingleUse(t *testing.T) {
 	if _, e := fill(t, dir, cred, "protocol=https\nhost=github.com\n\n"); e != nil {
 		t.Fatal(e)
 	}
-	if e := cred.Close(); e == nil {
-		// Close is deferred in fill already; a second close must not panic.
+	if e := cred.Close(); e != nil {
+		t.Fatal(e)
 	}
 	out, e := fill(t, dir, cred, "protocol=https\nhost=github.com\n\n")
-	if e == nil || strings.Contains(out, token) {
-		t.Fatalf("closed bridge still served a credential: %q %v", out, e)
+	if e == nil || out != "" {
+		t.Fatalf("closed bridge started a command or emitted output: %v", e)
 	}
 }
 
@@ -195,18 +208,20 @@ func TestProductionEnvWithholdsServiceSecrets(t *testing.T) {
 	t.Setenv("KAIWU_GITHUB_GIT_TOKEN", "fake-token-not-a-real-credential")
 	t.Setenv("KAIWU_GITHUB_API_TOKEN", "fake-api-token")
 	t.Setenv("KAIWU_GITHUB_HELPER", "/tmp/untrusted-helper")
+	t.Setenv("KAIWU_GITHUB_CREDENTIAL_PIPE", "synthetic-pipe-identity")
 	t.Setenv("SSH_AUTH_SOCK", "/tmp/untrusted-agent.sock")
 	for _, kv := range Env() {
 		name, _, _ := strings.Cut(kv, "=")
 		switch name {
-		case "KAIWU_GITHUB_GIT_TOKEN", "KAIWU_GITHUB_API_TOKEN", "KAIWU_GITHUB_HELPER", "SSH_AUTH_SOCK":
+		case "KAIWU_GITHUB_GIT_TOKEN", "KAIWU_GITHUB_API_TOKEN", "KAIWU_GITHUB_HELPER", "KAIWU_GITHUB_CREDENTIAL_PIPE", "SSH_AUTH_SOCK":
 			t.Fatalf("production env inherited %s", name)
 		}
 	}
 	// The resolver may still authorize an agent explicitly; the general
 	// environment must not pre-supply it.
 	cred := bridgeCredential(t, "fake-token-not-a-real-credential")
-	if len(cred.Env) == 0 || len(cred.Files) != 1 {
+	defer cred.Close()
+	if len(cred.Env) == 0 || len(cred.Config) == 0 {
 		t.Fatalf("bridge credential incomplete: %#v", cred)
 	}
 	for _, kv := range cred.Env {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,7 +89,7 @@ func (c *Catalog) SummarizeTitle(ctx context.Context, request, provider, model, 
 	for {
 		event, e := client.NextEvent(ctx)
 		if e != nil {
-			return "", errors.New("标题总结未完成")
+			return "", titleStreamFailure(e)
 		}
 		if event.Type == "tool_execution_start" {
 			return "", errors.New("标题模型尝试调用工具")
@@ -126,6 +127,26 @@ func (c *Catalog) SummarizeTitle(ctx context.Context, request, provider, model, 
 		return validateTitle(result.String())
 	}
 	return "", errors.New("标题结果为空")
+}
+
+// titleStreamFailure classifies why the helper stopped before agent_settled.
+// The transport separates helper exit, deadline and protocol causes; collapsing
+// them into one message hides whether a provider error, an overshoot of the
+// bounded wait or a broken stream ended the call. Provider text is never
+// reported, so no reply body, key or stderr reaches the browser.
+func titleStreamFailure(err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return errors.New("标题总结已取消")
+	case errors.Is(err, context.DeadlineExceeded):
+		return errors.New("标题总结超时")
+	case errors.Is(err, pirpc.ErrProcessExit):
+		return errors.New("标题进程已退出")
+	case errors.Is(err, io.EOF), errors.Is(err, pirpc.ErrClosed):
+		return errors.New("标题流提前结束")
+	default:
+		return errors.New("标题流中断")
+	}
 }
 
 func validateTitle(raw string) (string, error) {

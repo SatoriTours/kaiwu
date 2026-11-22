@@ -7,7 +7,10 @@ import (
 	"path/filepath"
 )
 
-type Workbench struct{ Token, DataDir, ProjectsRoot, ConfigRoot, Program, Provider, Model, Thinking, PiAgentDir string }
+type Workbench struct {
+	Token, DataDir, ProjectsRoot, ConfigRoot, Program, Provider, Model, Thinking, PiAgentDir string
+	SystemdTaskLifecycle                                                                     bool
+}
 
 func LoadWorkbench(lookup func(string) (string, bool)) (Workbench, error) {
 	get := func(k string) string { v, _ := lookup(k); return v }
@@ -70,6 +73,13 @@ func LoadWorkbench(lookup func(string) (string, bool)) (Workbench, error) {
 	c.Provider = get("KAIWU_PI_PROVIDER")
 	c.Model = get("KAIWU_PI_MODEL")
 	c.Thinking = get("KAIWU_PI_THINKING")
+	switch get("KAIWU_SYSTEMD_TASK_LIFECYCLE") {
+	case "", "0":
+	case "1":
+		c.SystemdTaskLifecycle = true
+	default:
+		return c, errors.New("KAIWU_SYSTEMD_TASK_LIFECYCLE: expected 0 or 1")
+	}
 	return c, c.Validate()
 }
 

@@ -138,7 +138,7 @@ func (m *Manager) AcquireDeliveryLease(ctx context.Context, deliveryID, scope st
 			return nil, e
 		}
 	}
-	l.task, e = acquireExecutionLease(x.Workspace)
+	l.task, e = m.acquireTaskLease(x.Workspace)
 	if e != nil {
 		l.Release(true)
 		return nil, e

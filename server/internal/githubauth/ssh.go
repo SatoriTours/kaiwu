@@ -50,6 +50,6 @@ func (r *Resolver) gitSSH(canonicalURL string) (GitCredential, error) {
 		command += " -o IdentitiesOnly=no -o IdentityFile=none -o IdentityAgent=SSH_AUTH_SOCK"
 	}
 	cred.Env = append(cred.Env, "GIT_SSH_VARIANT=ssh", "GIT_SSH_COMMAND="+command)
-	cred.Close = func() error { return nil }
+	cred.state = &credentialState{}
 	return cred, nil
 }

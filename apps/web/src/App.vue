@@ -49,12 +49,14 @@ import DeliverySettings from "./DeliverySettings.vue";
 import VersionBadge from "./VersionBadge.vue";
 import ThemePicker from "./ThemePicker.vue";
 import { isMergeRequest } from "./git.ts";
+import { activeRound, loadStopOperations, saveStopOperations, turnStopView, type StopOperation } from "./turn-stop.ts";
 import {taskState} from "./task-state.ts";
 import { SocketClient } from "./socket.ts";
 import { applyPatch } from "./sync.ts";
 import { api, httpAPI, APIError, setSocketRequest } from "./api.ts";
 import type {
   Snapshot,
+  Capabilities,
   Task,
   Receipt,
   MergePreview,
@@ -99,6 +101,8 @@ const authenticated = ref(false),
   online = ref(false),
   agentAvailable = ref(false),
   managedProjectsAvailable = ref(false),
+  stopTaskAvailable = ref(false),
+  socketReady = ref(false),
   dialogProjectID = ref(''),
   token = ref(""),
   showToken = ref(false),
@@ -114,7 +118,7 @@ const authenticated = ref(false),
   saving = ref(false);
 const completionTarget=ref<Readonly<CompletionIntent>>();
 const completionBusy=ref(false),completionError=ref('');
-function completionFor(t:Task){return createCompletionIntent({task:t,conversation:state.value?.conversations[t.conversationId],execution:state.value?.executions?.[t.executionId??''],delivery:state.value?.deliveries?.[t.id],online:online.value,pending:!!local.pending[t.conversationId]})}
+function completionFor(t:Task){return createCompletionIntent({task:t,conversation:state.value?.conversations[t.conversationId],execution:state.value?.executions?.[t.executionId??''],delivery:state.value?.deliveries?.[t.id],online:online.value,pending:!!local.pending[t.conversationId] || !!stopView(state.value?.conversations[t.conversationId])?.blocks})}
 const completionEligible=computed(()=>{const target=completionTarget.value;if(!target)return false;const t=state.value?.tasks[target.taskId];return !!t&&completionFor(t)?.roundId===target.roundId});
 function requestCompletion(t:Task){const target=completionFor(t);if(!target)return;completionTarget.value=target;completionError.value=''}
 async function finishCompletion(){const target=completionTarget.value,epoch=authEpoch;if(!target||!completionEligible.value||completionBusy.value)return;completionBusy.value=true;completionError.value='';try{await command({type:'confirm_result',projectId:target.projectId,taskId:target.taskId,conversationId:target.conversationId,roundId:target.roundId});if(epoch===authEpoch&&completionTarget.value===target)completionTarget.value=undefined}catch(e){if(epoch===authEpoch&&completionTarget.value===target)completionError.value=e instanceof Error?e.message:String(e)}finally{if(epoch===authEpoch)completionBusy.value=false}}
@@ -179,6 +183,20 @@ const tasks = computed(() =>
 );
 const task = computed(() => state.value?.tasks[taskID.value]);
 const conversation = computed(() => state.value?.conversations[local.current]);
+const stopOperations = reactive(loadStopOperations());
+function stopView(c?: Conversation) {
+  return turnStopView(c, c ? stopOperations.get(c.id) : undefined);
+}
+const currentTurnStop = computed(() => stopView(conversation.value));
+const stopBlocksBoard = computed(() => Object.fromEntries(tasks.value.map(t => [
+  t.conversationId, !!stopView(state.value?.conversations[t.conversationId])?.blocks,
+])));
+const canStopTurn = computed(() => {
+  const c = conversation.value, t = task.value;
+  return !!(socketReady.value && online.value && stopTaskAvailable.value && c?.stopAvailable &&
+    c.taskId && t?.id === c.taskId && t.conversationId === c.id && t.projectId === c.projectId &&
+    c.projectId === projectID.value && activeRound(c) && !currentTurnStop.value);
+});
 const draft = computed(() => local.drafts[local.current]?.text ?? "");
 let ws: SocketClient | undefined,
   retry: ReturnType<typeof setTimeout> | undefined,
@@ -262,13 +280,17 @@ function clearIdentity() {
   local.pending = {};
   local.current = "";
   operations.clear();
+  stopOperations.clear();
+  saveStopOperations(stopOperations);
+  socketReady.value = false;
+  stopTaskAvailable.value = false;
   lengths.clear();
   clearInteractionDrafts();
   for (const id of Object.keys(unread)) delete unread[id];
   projectID.value = "";
   taskID.value = "";
 }
-function applyData(data:{state:Snapshot;capabilities:{agent:boolean;managedProjects?:boolean}}){
+function applyData(data:{state:Snapshot;capabilities:Capabilities}){
     for (const c of Object.values(data.state.conversations)) {
       const length = c.messages.reduce(
           (n, m) => n + (m.role === "assistant" ? m.text.length : 0),
@@ -283,6 +305,17 @@ function applyData(data:{state:Snapshot;capabilities:{agent:boolean;managedProje
     authenticated.value = true;
     agentAvailable.value = data.capabilities.agent;
     managedProjectsAvailable.value = !!data.capabilities.managedProjects;
+    stopTaskAvailable.value = data.capabilities.stopTask === true;
+    for (const [id, op] of stopOperations) {
+      const c = state.value?.conversations[id];
+      const t = state.value?.tasks[op.taskId];
+      if (!c || c.projectId !== op.projectId || c.taskId !== op.taskId || t?.conversationId !== id ||
+          c.rounds?.at(-1)?.id !== op.roundId ||
+          (op.phase === "accepted" && c.stop?.phase === "stopped" && c.stop.roundId === op.roundId && c.runState === "interrupted")) {
+        stopOperations.delete(id);
+        saveStopOperations(stopOperations);
+      }
+    }
     const projects = Object.values(data.state.projects);
     if (!projectID.value && projects.length) projectID.value = projects[0]!.id;
     if (projectID.value && !data.state.projects[projectID.value]) {
@@ -314,7 +347,7 @@ const refresh = createRefreshQueue(async () => {
     if(ws?.open){await ws.request("sync",{after:streamID?(state.value?.revision??0):0});return}
     const data = await api<{
       state: Snapshot;
-      capabilities: { agent: boolean; managedProjects?: boolean };
+      capabilities: Capabilities;
     }>("snapshot");
     if (epoch !== authEpoch) return;
     applyData(data);
@@ -337,6 +370,7 @@ function report(e: unknown) {
 }
 function connect() {
  if(stopped||!authenticated.value||!navigator.onLine)return;
+ socketReady.value=false;
  ws?.close();const epoch=authEpoch;
  let client:SocketClient;
  client=new SocketClient((location.protocol==="https:"?"wss:":"ws:")+"//"+location.host+"/api/socket",frame=>{
@@ -346,11 +380,12 @@ function connect() {
    if(frame.type==="patch"&&state.value){
  if(streamID!==frame.streamId){void client.request("sync",{after:0});return}
     if(frame.revision<=state.value.revision)return;
-    applyData({state:applyPatch(state.value,frame),capabilities:{agent:agentAvailable.value,managedProjects:managedProjectsAvailable.value}});
+    applyData({state:applyPatch(state.value,frame),capabilities:{agent:agentAvailable.value,managedProjects:managedProjectsAvailable.value,stopTask:stopTaskAvailable.value}});
    }
   }catch{void refresh()}
- },()=>{if(ws!==client||epoch!==authEpoch)return;online.value=true;void reconcile();void updateWatch()},event=>{
+ },()=>{if(ws!==client||epoch!==authEpoch)return;socketReady.value=true;online.value=true;void reconcile();void updateWatch()},event=>{
   if(ws!==client||stopped||!authenticated.value||epoch!==authEpoch)return;
+  socketReady.value=false;
   if(event.code===1008){clearIdentity();error.value="登录已失效，请重新输入令牌";return}
   online.value=false;
   void (async()=>{
@@ -394,6 +429,64 @@ async function logout() {
     if (epoch === authEpoch) report(e);
   }
 }
+function acceptedStop(op: StopOperation, receipt: Receipt) {
+  if (receipt.type !== "stop_task" || receipt.conversationId !== op.conversationId || receipt.roundId !== op.roundId)
+    throw new APIError(0, "unknown_result", "停止回执不匹配");
+  op.phase = "accepted";
+  op.error = undefined;
+  const c = state.value?.conversations[op.conversationId];
+  if (c?.stop?.phase === "stopped" && c.stop.roundId === op.roundId && c.runState === "interrupted")
+    stopOperations.delete(op.conversationId);
+  saveStopOperations(stopOperations);
+}
+async function stopTurn() {
+  const c = conversation.value, roundId = activeRound(c);
+  if (!canStopTurn.value || !c?.taskId || !roundId) return;
+  const epoch = authEpoch;
+  const target = { projectId: c.projectId, taskId: c.taskId, conversationId: c.id, roundId, operationId: createOperationID() };
+  stopOperations.set(c.id, { ...target, phase: "sending" });
+  saveStopOperations(stopOperations);
+  const op = stopOperations.get(c.id)!;
+  try {
+    const receipt = await api<Receipt>("commands", { ...target, type: "stop_task" });
+    if (stopOperations.get(c.id) !== op || epoch !== authEpoch) return;
+    acceptedStop(op, receipt);
+  } catch (e) {
+    if (stopOperations.get(c.id) !== op || epoch !== authEpoch) return;
+    if (e instanceof APIError && e.status === 401) { report(e); return; }
+    const rejected = e instanceof APIError &&
+      ((e.status >= 400 && e.status < 500) || e.code === "stop_task_unavailable");
+    op.phase = rejected ? "rejected" : "unknown";
+    op.error = e instanceof Error ? e.message : undefined;
+    saveStopOperations(stopOperations);
+    if (op.phase === "unknown" && socketReady.value) await lookupStop(op);
+  }
+  if (epoch === authEpoch && socketReady.value) await refresh();
+}
+async function lookupStop(op: StopOperation) {
+  if (!socketReady.value || op.phase !== "unknown" || op.checking) return;
+  const epoch = authEpoch;
+  op.checking = true;
+  try {
+    const receipt = await api<Receipt>("operations/" + op.operationId);
+    if (stopOperations.get(op.conversationId) !== op || epoch !== authEpoch) return;
+    acceptedStop(op, receipt);
+    await refresh();
+  } catch (e) {
+    if (stopOperations.get(op.conversationId) !== op || epoch !== authEpoch) return;
+    if (e instanceof APIError && e.status === 401) { report(e); return; }
+    op.error = e instanceof APIError && e.status === 404
+      ? "未找到停止回执；不会自动重发"
+      : e instanceof Error ? e.message : "停止回执查询失败";
+  } finally {
+    op.checking = false;
+  }
+}
+function lookupCurrentStop() {
+  const op = stopOperations.get(local.current);
+  if (op) void lookupStop(op);
+}
+
 async function command(body: Record<string, unknown> & {conversationId?:string;text?:string}, recoveryID?:string): Promise<Receipt> {
   const epoch = authEpoch;
   if (!state.value) throw new Error("服务数据尚未就绪");
@@ -443,6 +536,8 @@ async function reconcile(retryOriginal = false) {
   const epoch = authEpoch;
   await refresh();
   if (epoch !== authEpoch) return;
+  // Unlike generic commands below, a stop can only be looked up, never replayed.
+  for (const op of stopOperations.values()) void lookupStop(op);
   for (const [scope, operation] of [...operations]) {
     try {
       let receipt: Receipt;
@@ -554,6 +649,7 @@ async function handleAnswerInteraction(payload: {
   // Capture the owning conversation from the emitted request, never the
   // possibly-later selected card.
   const conv = state.value?.conversations[payload.conversationId];
+  if (stopView(conv)?.blocks) return;
   if (!conv || !online.value) {
     error.value = "交互所属会话已变化，请重新选择后重试";
     return;
@@ -594,6 +690,7 @@ async function handleCancelInteraction(payload: {
   requestVersion: number;
 }) {
   const conv = state.value?.conversations[payload.conversationId];
+  if (stopView(conv)?.blocks) return;
   if (!conv || !online.value) {
     error.value = "交互所属会话已变化，请重新选择后重试";
     return;
@@ -629,6 +726,7 @@ async function handleRetryInteraction(payload: {
   requestVersion: number;
 }) {
   const conv = state.value?.conversations[payload.conversationId];
+  if (stopView(conv)?.blocks) return;
   if (!conv || !online.value) {
     error.value = "交互所属会话已变化，请重新选择后重试";
     return;
@@ -923,11 +1021,11 @@ async function screenshot(){
 // delivery is never replayed; keep any in-progress draft untouched.
 async function retryMessage(messageId: string) {
  const c = conversation.value;
- if (!c || !online.value || !agentAvailable.value || local.pending[c.id] || uploading[c.id] ||
+ if (!c || stopView(c)?.blocks || !online.value || !agentAvailable.value || local.pending[c.id] || uploading[c.id] ||
    ['starting', 'running'].includes(c.runState)) return;
  const d = local.drafts[c.id];
  if (d?.text.trim() || d?.attachments?.length) return;
- const message = c.messages.find(m => m.id === messageId && m.role === 'user' && m.delivery === 'not_sent');
+ const message = c.messages.find(m => m.id === messageId && m.role === 'user' && m.delivery === 'not_sent' && !c.rounds?.some(r => r.id === m.id && r.failure?.kind === 'interrupted'));
  if (!message) return;
  setDraft(local, message.text);
  if (message.attachments?.length) addDraftAttachments(local, c.id, message.attachments);
@@ -938,6 +1036,7 @@ async function send() {
   const id = local.current,
     conv = conversation.value,
     d = local.drafts[id];
+  if (stopView(conv)?.blocks) return;
   if (d && !d.attachments?.length && isMergeRequest(d.text)) {
     const target = conv?.taskId ? state.value?.tasks[conv.taskId] : undefined;
     if (!target) {
@@ -1004,6 +1103,7 @@ async function start(target: Task, sent?: { text: string; revision: number }, af
   const c = state.value?.conversations[id];
   if (
     !c ||
+    stopView(c)?.blocks ||
     !online.value ||
     local.pending[id] ||
     !["idle", "failed", "interrupted"].includes(taskState(target,c,state.value?.executions?.[target.executionId??'']).status) ||
@@ -1050,6 +1150,7 @@ async function resume() {
   const c = conversation.value;
   if (
     !c ||
+    stopView(c)?.blocks ||
     local.pending[c.id] ||
     !agentAvailable.value ||
     !c.profile.provider ||
@@ -1107,6 +1208,7 @@ function applyMergeReceipt(op: MergeOperation) {
   reconcileMerge(mergeIntent, { projectId: op.projectId, taskId: op.taskId, roundId: op.roundId ?? "", mode: op.mode === "push" ? "push" : "local" }, true);
 }
 async function openMerge(target: Task, sent?: { conversationId: string; revision: number }) {
+  if (stopView(state.value?.conversations[target.conversationId])?.blocks) return;
   closeMerge();
   const generation = mergeEpoch, epoch = authEpoch, stamp = mergeStamp(target);
   const current = () => generation === mergeEpoch && epoch === authEpoch && stamp === mergeStamp(target);
@@ -1735,6 +1837,7 @@ onBeforeUnmount(() => {
           :mobile-topic="mobileTopic"
           :online="online"
           :pending="local.pending"
+          :stop-blocked="stopBlocksBoard"
           :conversations="state?.conversations ?? {}"
           @select="navigate"
           @process="processInteraction"
@@ -1776,6 +1879,11 @@ onBeforeUnmount(() => {
             !!conversation.profile.model
           "
           :visible="chatVisible"
+          :can-stop="canStopTurn"
+          :turn-stop="currentTurnStop"
+          :can-query-stop="socketReady && online"
+          @stop-turn="stopTurn"
+          @query-stop="lookupCurrentStop"
           @close="chatVisible = false"
           :preview="taskPreview"
           @draft="setDraft(local, $event)"
@@ -1803,9 +1911,9 @@ onBeforeUnmount(() => {
     <div v-if="creationNotice && task?.id === creationNotice.taskId" class="creation-notice" role="status">
       <span>{{ creationNotice.message }}</span>
       <button v-if="creationNotice.phase === 'unknown'" :disabled="!online" @click="reconcile()">核查启动状态</button>
-      <button v-if="creationNotice.phase === 'recovered'" :disabled="!online" @click="start(task,undefined,true)">开始开发</button>
-      <button v-if="creationNotice.phase === 'failed'" :disabled="!online || !!local.pending[task.conversationId]" @click="start(task,undefined,true)">重试启动</button>
-      <button v-if="creationNotice.phase === 'needs_model'" :disabled="!online" @click="start(task,undefined,true)">选择模型</button>
+      <button v-if="creationNotice.phase === 'recovered'" :disabled="!online || currentTurnStop?.blocks" @click="start(task,undefined,true)">开始开发</button>
+      <button v-if="creationNotice.phase === 'failed'" :disabled="!online || currentTurnStop?.blocks || !!local.pending[task.conversationId]" @click="start(task,undefined,true)">重试启动</button>
+      <button v-if="creationNotice.phase === 'needs_model'" :disabled="!online || currentTurnStop?.blocks" @click="start(task,undefined,true)">选择模型</button>
       <button v-if="creationNotice.phase !== 'starting'" @click="creationNotice = undefined">关闭提示</button>
     </div>
           </template>

@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { resolve, basename, join } from "node:path";
 // Intercept real WebSocket frames; all business requests still reach the real Go server.
-const socketProbes = new WeakMap<Page, {calls:any[];received:any[];held:(()=>void)[];holdMethod:string;holdType:string;dropMethod:string;modelMode:string;missingReceipt?:boolean;transform?:(v:any)=>void;deliver?:(v:any)=>void}>();
+const socketProbes = new WeakMap<Page, {calls:any[];received:any[];missingReceiptReplies:{id:string;status:number}[];held:(()=>void)[];holdMethod:string;holdType:string;dropMethod:string;modelMode:string;missingReceipt?:boolean;transform?:(v:any)=>void;deliver?:(v:any)=>void}>();
 test.beforeEach(async({page})=>{
  // Opt-in evidence routing keeps regression screenshots out of a dirty checkout.
  const artifactRoot=process.env.KAIWU_BROWSER_ARTIFACTS;
@@ -16,7 +16,7 @@ test.beforeEach(async({page})=>{
   const capture=page.screenshot.bind(page);
   page.screenshot=options=>capture({...options,...(options?.path?{path:join(artifactRoot,basename(String(options.path)))}:{})});
  }
- const probe={calls:[] as any[],received:[] as any[],held:[] as (()=>void)[],holdMethod:'',holdType:'',dropMethod:'',modelMode:''};socketProbes.set(page,probe);
+ const probe={calls:[] as any[],received:[] as any[],missingReceiptReplies:[] as {id:string;status:number}[],held:[] as (()=>void)[],holdMethod:'',holdType:'',dropMethod:'',modelMode:''};socketProbes.set(page,probe);
  await page.routeWebSocket('**/api/socket',client=>{
   const server=client.connectToServer(),methods=new Map<string,string>();
   (probe as {deliver?:(v:any)=>void}).deliver = frame => client.send(JSON.stringify(frame));
@@ -28,7 +28,12 @@ test.beforeEach(async({page})=>{
    if(v.type==='reply'&&method===probe.dropMethod){probe.dropMethod='';void client.close({code:1012,reason:'fixture response lost'});return}
    if((v.type==='reply'&&method===probe.holdMethod)||(v.type===probe.holdType)){probe.held.push(()=>{try{client.send(raw)}catch{}});return}
    if(v.type==='reply'&&method?.startsWith('models')&&probe.modelMode){v.status=probe.modelMode==='error'?503:200;v.data=probe.modelMode==='error'?{error:{code:'models_unavailable',message:'pi 检测暂时失败'}}:{models:[]};client.send(JSON.stringify(v));return}
-   if(v.type==='reply'&&method?.startsWith('git/operations/')&&(probe as {missingReceipt?:boolean}).missingReceipt){v.status=404;v.data={error:{code:'not_found',message:'fixture receipt temporarily unavailable'}};client.send(JSON.stringify(v));return}
+   if(v.type==='reply'&&method?.startsWith('git/operations/')&&(probe as {missingReceipt?:boolean}).missingReceipt){
+    const injected = { type: "reply", id: v.id, status: 404, data: { error: { code: "not_found", message: "fixture receipt temporarily unavailable" } } };
+    client.send(JSON.stringify(injected));
+    probe.missingReceiptReplies.push({ id: injected.id, status: injected.status });
+    return;
+   }
    client.send(raw);
   });
  });
@@ -821,11 +826,8 @@ test("WebSocket updates render an unfinished code fence before the reply ends", 
   await expect(reply.locator(".pending-line")).toHaveCount(0);
 });
 
-test("merge icon and chat approve real Git integration and track later edits", async ({
-  page,
-  context,
-}) => {
-  await enterStart(page, context);
+async function createMergeTask(page: Page, context: BrowserContext, name: string, title: string) {
+  await enterSession(page, context);
   await openAddProject(page);
   const seed = readFileSync(
     resolve(
@@ -833,21 +835,85 @@ test("merge icon and chat approve real Git integration and track later edits", a
     ),
     "utf8",
   );
-  const dir = seed + "-merge";
-  await page.getByLabel("项目名称", { exact: true }).fill("合并验收");
+  const dir = seed + "-merge-" + name;
+  await page.getByLabel("项目名称", { exact: true }).fill(name);
   await page.getByLabel("项目绝对路径", { exact: true }).fill(dir);
   await clickInView(page, page.getByRole("button", { includeHidden: true, name: "保存", exact: true }));
   await expect(page.locator('dialog:not(.chat-drawer)[open]')).toHaveCount(0);
   await clickInView(page, page.locator("[data-action=new-task]"));
-  await page.locator("textarea[name=request]").fill("集成功能" + "\n" + "隔离开发并合并");
+  await page.locator("textarea[name=request]").fill(title + "\n" + "隔离开发并合并");
   await clickInView(page, page.getByRole("button", { includeHidden: true, name: "创建", exact: true }));
   const card = page.locator(".task-card").filter({
-    has: page.getByRole('button', { name: '选择任务 集成功能', exact: true }),
+    has: page.getByRole('button', { includeHidden: true, name: '选择任务 ' + title, exact: true }),
   });
-  await clickInView(page, card.getByRole("button", { includeHidden: true, name: "开始开发", exact: true }));
-  await expect(card).toContainText("待验收");
+  return { card, dir };
+}
+
+async function prepareMergeTask(page: Page, context: BrowserContext, name: string, title: string) {
+  const { card } = await createMergeTask(page, context, name, title);
+  await clickInView(page, page.locator(".chat-actions").getByRole("button", { name: "开始开发", exact: true }));
+  await expect(card.locator(".task-status")).toHaveText("待验收");
   await expect(card).toContainText("待提交");
-  await clickInView(page, card.getByRole("button", { includeHidden: true, name: "合并到主分支", exact: true }));
+  const taskId = (await card.getAttribute("data-taskid"))!;
+  const snapshot = async () => (await (await page.request.get("/api/snapshot")).json()).state;
+  await expect.poll(async () => {
+    const st = await snapshot();
+    const task = st.tasks[taskId];
+    const execution = st.executions?.[task?.executionId];
+    const round = st.conversations[task?.conversationId]?.rounds?.at(-1);
+    const git = st.taskGit?.[taskId];
+    return {
+      settled: task?.status === "needs_confirmation" && execution?.phase === "awaiting_review" && round?.phase === "finished",
+      canMerge: git?.state === "dirty" && git.canMerge &&
+        git.dirtyFiles.some((file: { path: string }) => file.path === "kaiwu-fixture-result.txt"),
+    };
+  }).toEqual({ settled: true, canMerge: true });
+  const st = await snapshot();
+  const task = st.tasks[taskId];
+  const roundId = st.conversations[task.conversationId].rounds.at(-1).id;
+  const workspace = st.executions[task.executionId].workspace;
+  expect(readFileSync(resolve(workspace, "kaiwu-fixture-result.txt"), "utf8")).toContain(title);
+  return { card, taskId, roundId, project: st.projects[task.projectId] };
+}
+
+test("merge icon and chat approve real Git integration and track later edits", async ({
+  page,
+  context,
+}, testInfo) => {
+  const { card, dir } = await createMergeTask(page, context, "合并验收", "集成功能");
+  const taskId = await card.getAttribute("data-taskid");
+  const events: unknown[] = [];
+  page.on("console", msg => {
+    if (msg.text().startsWith("merge-drawer:")) events.push(JSON.parse(msg.text().slice("merge-drawer:".length)));
+  });
+  await page.evaluate(() => {
+    const drawer = document.querySelector<HTMLDialogElement>(".chat-drawer")!;
+    const observe = (event: string, target?: Element, trusted?: boolean) => console.log("merge-drawer:" + JSON.stringify({
+      event, open: drawer.open, trusted, target: target?.closest("button")?.getAttribute("aria-label") ?? target?.tagName,
+    }));
+    for (const event of ["pointerdown", "click"])
+      document.addEventListener(event, e => observe(event, e.target as Element, e.isTrusted), true);
+    new MutationObserver(() => observe("open")).observe(drawer, { attributeFilter: ["open"] });
+  });
+  try {
+    await clickInView(page, card.getByRole("button", { includeHidden: true, name: "开始开发", exact: true }));
+    await expect(card).toContainText("待验收");
+    await expect(card).toContainText("待提交");
+    await clickInView(page, card.getByRole("button", { includeHidden: true, name: "合并到主分支", exact: true }));
+  } catch (error) {
+    const probe = probeFor(page);
+    const requests = probe.calls.filter(r => r.body?.taskId === taskId &&
+      (r.body.type === "start_task" || r.method === "git/preview" || r.method === "git/merge"));
+    const replies = probe.received.filter(r => r.type === "reply" && requests.some(q => q.id === r.id));
+    const state = await page.request.get("/api/snapshot", { timeout: 2000 }).then(r => r.json()).then(r => r.state).catch(() => undefined);
+    const task = state?.tasks?.[taskId!];
+    const c = state?.conversations?.[task?.conversationId];
+    await testInfo.attach("merge-drawer-diagnosis", { contentType: "application/json", body: JSON.stringify({
+      events, requests, replies, revision: state?.revision, task, git: state?.taskGit?.[taskId!],
+      runState: c?.runState, stop: c?.stop, round: c?.rounds?.at(-1),
+    }, null, 2) });
+    throw error;
+  }
   await expect(page.locator('dialog:not(.chat-drawer)[open]')).toContainText("Kaiwu");
   await expect(page.locator('dialog:not(.chat-drawer)[open]')).toContainText(
     "kaiwu-fixture-result.txt",
@@ -881,18 +947,14 @@ test("late merge preview cannot reopen over another conversation", async ({
   page,
   context,
 }) => {
-  await enterStart(page, context);
-  await chooseMenuProject(page, { label: '合并验收' });
-  const card = page
-    .locator(".task-card")
-    .filter({
-      has: page.getByRole('button', { name: '选择任务 集成功能', exact: true }),
-    });
-  await clickInView(page, card
-    .getByRole("button", { includeHidden: true, name: "选择任务 集成功能", exact: true }));
+  const { card, taskId, roundId, project } = await prepareMergeTask(page, context, "迟到审核验收", "迟到审核任务");
   const probe=probeFor(page);probe.holdMethod='git/preview';
   await clickInView(page, card.getByRole("button", { includeHidden: true, name: "合并到主分支", exact: true }));
   await expect.poll(() => probe.held.length).toBeGreaterThan(0);
+  const preview = probe.calls.find(r => r.method === "git/preview");
+  expect(preview?.body).toMatchObject({ projectId: project.id, taskId, roundId, mode: "local" });
+  expect(probe.received.find(r => r.type === "reply" && r.id === preview.id))
+    .toMatchObject({ status: 200, data: { projectId: project.id, taskId, roundId, canMerge: true } });
   await clickInView(page, page.getByRole("button", { includeHidden: true, name: "← 返回项目对话" }));
   releaseFrames(page);
   await page.evaluate(
@@ -906,31 +968,52 @@ test("late merge preview cannot reopen over another conversation", async ({
 });
 
 test("lost merge response and missing receipt reconcile read-only without resending", async ({page,context})=>{
- await enterStart(page,context);await chooseMenuProject(page,{label:'合并验收'});
- const card=page.locator('.task-card').filter({has:page.getByRole('heading',{name:'集成功能',exact:true})});
+ const { card, taskId, roundId, project } = await prepareMergeTask(page, context, "合并回执验收", "合并回执任务");
  await clickInView(page, card.getByRole('button',{ includeHidden: true,name:'合并到主分支',exact:true}));
  const probe=probeFor(page);probe.dropMethod='git/merge';
  await clickInView(page, page.getByRole('button',{ includeHidden: true,name:'提交并合并到主分支',exact:true}));
- await expect(page.locator('dialog:not(.chat-drawer)[open]')).toContainText('回执');
- await expect(page.locator('.connection')).toContainText('已连接');
+ // The dialog already mentioned "回执" before the socket dropped. Wait for the
+ // actual failure, then for reconnection, so the first lookup can reach the server.
+ const dialog = page.locator('dialog:not(.chat-drawer)[open]');
+ await expect(dialog.getByRole("alert")).toContainText("操作回执未知");
+ await expect(page.locator(".connection")).toHaveText("● 已连接");
  const sent=()=>probe.calls.filter(r=>r.method==='git/merge');
  expect(sent()).toHaveLength(1);
  const operationId=sent()[0].body.operationId;
+ expect(sent()[0].body).toMatchObject({projectId:project.id,taskId,roundId});
+ const lookups = () => probe.calls.filter(r => r.method === "git/operations/" + operationId);
+ expect(lookups()).toHaveLength(0);
  // A missing receipt is not proof that the original write never happened.
  probe.missingReceipt=true;
  await clickInView(page, page.getByRole('button',{ includeHidden: true,name:'重新检查',exact:true}));
+ await expect.poll(() => lookups().length).toBe(1);
+ const missingId = lookups()[0].id;
+ await expect.poll(() => probe.missingReceiptReplies.find(r => r.id === missingId)?.status).toBe(404);
  await expect(page.getByRole('alert')).toContainText('不会重新发送操作');
  expect(sent()).toHaveLength(1);
- const snapshot=(await(await page.request.get('/api/snapshot')).json()).state;
- const task=Object.values(snapshot.tasks).find((t:any)=>t.title==='集成功能') as any;
- const project=snapshot.projects[task.projectId];
+ // Acceptance and a missing lookup can both precede the real Git write.
+ // Observe the original operation independently before using HEAD as evidence.
+ let mainAfterSHA: string | undefined;
+ await expect.poll(async () => {
+   const st = (await (await page.request.get("/api/snapshot")).json()).state;
+   const op = st.merges?.[operationId];
+   mainAfterSHA = op?.mainAfterSHA;
+   return { phase: op?.phase, taskId: op?.taskId, sha: mainAfterSHA };
+ }).toEqual({ phase: "succeeded", taskId, sha: expect.stringMatching(/^[0-9a-f]{40}$/) });
  const head=execFileSync('git',['-C',project.path,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
+ expect(head).toBe(mainAfterSHA);
  probe.missingReceipt=false;
  await clickInView(page, card.getByRole('button',{ includeHidden: true,name:'合并到主分支',exact:true}));
- await expect(page.locator('dialog:not(.chat-drawer)[open]')).toContainText('操作完成');
- await expect(page.locator('dialog:not(.chat-drawer)[open]')).toContainText('本地合并：主分支已合并');
+ await expect.poll(() => lookups().length).toBe(2);
+ const recoveredId = lookups()[1].id;
+ expect(recoveredId).not.toBe(missingId);
+ await expect.poll(() => probe.received.find(r => r.type === "reply" && r.id === recoveredId))
+   .toMatchObject({ status: 200, data: { id: operationId, projectId: project.id, taskId, roundId, phase: "succeeded", mainAfterSHA: head } });
+ await expect(dialog).toContainText('操作完成');
+ await expect(dialog).toContainText('本地合并：主分支已合并');
  expect(sent()).toHaveLength(1);
- expect(probe.calls.filter(r=>r.method==='git/operations/'+operationId).length).toBeGreaterThanOrEqual(2);
+ console.log("[merge-receipts]", JSON.stringify({ operationId, projectId: project.id, taskId, roundId,
+   missing: { id: missingId, status: 404 }, recovered: { id: recoveredId, status: 200 }, mainSHA: head }));
  expect(execFileSync('git',['-C',project.path,'rev-parse','HEAD'],{encoding:'utf8'}).trim()).toBe(head);
 });
 

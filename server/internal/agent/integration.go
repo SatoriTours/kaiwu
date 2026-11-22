@@ -78,7 +78,7 @@ func (m *Manager) reserveTask(ctx context.Context, taskID string) (func() error,
 		return nil, workbench.Conflict("任务正在集成")
 	}
 	entry := m.instances[task.ConversationID]
-	if entry != nil && entry.busy {
+	if m.store.Snapshot().Conversations[task.ConversationID].Stop.Blocks() || (entry != nil && entry.busy) {
 		m.mu.Unlock()
 		return nil, workbench.Conflict("任务执行中，请等待结束")
 	}
@@ -90,7 +90,16 @@ func (m *Manager) reserveTask(ctx context.Context, taskID string) (func() error,
 	}
 	m.mu.Unlock()
 	clear := func() { m.mu.Lock(); delete(m.reserved, taskID); m.mu.Unlock() }
-	if entry != nil && entry.client != nil {
+	if entry != nil && entry.lifecycle != nil {
+		if err := m.finishLifecycleProcess(ctx, task.ConversationID, entry, entry.client, ""); err != nil {
+			clear()
+			return nil, workbench.Conflict(stopUnproven)
+		}
+		if !waitStop(ctx, clientDone) {
+			clear()
+			return nil, ctx.Err()
+		}
+	} else if entry != nil && entry.client != nil {
 		cleanup, cancel := context.WithTimeout(ctx, 8*time.Second)
 		e := entry.client.Close(cleanup)
 		result, waitErr := entry.client.Wait(cleanup)
@@ -316,7 +325,7 @@ func (m *Manager) runMerge(op workbench.MergeOperation) {
 	st := m.store.Snapshot()
 	t := st.Tasks[op.TaskID]
 	x := st.Executions[t.ExecutionID]
-	taskLease, e := acquireExecutionLease(x.Workspace)
+	taskLease, e := m.acquireTaskLease(x.Workspace)
 	if e != nil {
 		fail(e)
 		return
