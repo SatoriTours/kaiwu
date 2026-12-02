@@ -1,16 +1,33 @@
 import {test,expect,type Page} from '@playwright/test';
-import {readFileSync,mkdirSync} from 'node:fs';
+import {existsSync,readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 
-async function start(page:Page, name = '交互终端验收', openTerminal = true){
+async function ensureAuthenticated(page:Page){
+ const projectBase=readFileSync(resolve('../../.superpowers/sdd/2026-10-11-web-service/browser-project.txt'),'utf8');
+ const cookieFile=resolve(projectBase,'..','terminal-session.json');
+ if(existsSync(cookieFile)){
+  await page.context().addCookies(JSON.parse(readFileSync(cookieFile,'utf8')));
+ }
  await page.goto('/');
  const headers={Origin:new URL(page.url()).origin,'X-Kaiwu-Client':'web'};
- expect((await page.request.post('/api/login',{headers,data:{token:'kaiwu-browser-test-token-00000000'}})).ok()).toBeTruthy();
- const path=readFileSync(resolve('../../.superpowers/sdd/2026-10-11-web-service/browser-project.txt'),'utf8')+'/terminal-'+randomUUID();
+ const session=await page.request.get('/api/session');
+ if(!session.ok()){
+  const login=await page.request.post('/api/login',{headers,data:{token:'kaiwu-browser-test-token-00000000'}});
+  expect(login.ok(),`POST /api/login failed: ${login.status()} ${await login.text()}`).toBe(true);
+  const verified=await page.request.get('/api/session');
+  expect(verified.ok(),`GET /api/session after login failed: ${verified.status()} ${await verified.text()}`).toBe(true);
+  writeFileSync(cookieFile,JSON.stringify(await page.context().cookies()));
+ }
+ return {headers,projectBase};
+}
+
+async function start(page:Page, name = '交互终端验收', openTerminal = true){
+ const {headers,projectBase}=await ensureAuthenticated(page);
+ const path=projectBase+'/terminal-'+randomUUID();
  const state=(await(await page.request.get('/api/snapshot')).json()).state;
  const response=await page.request.post('/api/commands',{headers,data:{operationId:randomUUID(),revision:state.revision,type:'add_project',name,path}});
- expect(response.ok()).toBeTruthy();
+ expect(response.ok(),`POST /api/commands add_project failed: ${response.status()} ${await response.text()}`).toBe(true);
  await page.goto('/projects/'+(await response.json()).createdId);
  if(openTerminal){
   await page.getByRole('button',{name:'终端',exact:true}).click();
@@ -30,12 +47,11 @@ async function shot(page:Page,name:string){
 
 test('entry auto opens, restores two independent terminals and uses an edge-to-edge themed header',async({page,context})=>{
  test.setTimeout(60000);
- await page.goto('/');
- const headers={Origin:new URL(page.url()).origin,'X-Kaiwu-Client':'web'};
- await page.request.post('/api/login',{headers,data:{token:'kaiwu-browser-test-token-00000000'}});
+ const {headers,projectBase}=await ensureAuthenticated(page);
  const state=(await(await page.request.get('/api/snapshot')).json()).state;
- const root=readFileSync(resolve('../../.superpowers/sdd/2026-10-11-web-service/browser-project.txt'),'utf8')+'/multi-'+randomUUID();
+ const root=projectBase+'/multi-'+randomUUID();
  const response=await page.request.post('/api/commands',{headers,data:{operationId:randomUUID(),revision:state.revision,type:'add_project',name:'多终端',path:root}});
+ expect(response.ok(),`POST /api/commands add_project failed: ${response.status()} ${await response.text()}`).toBe(true);
  const url='/projects/'+(await response.json()).createdId;
  await page.goto(url);await page.getByRole('button',{name:'终端',exact:true}).click();
  await expect(page.getByRole('tab',{selected:true})).toBeVisible();
