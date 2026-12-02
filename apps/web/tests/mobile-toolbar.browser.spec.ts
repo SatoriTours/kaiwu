@@ -66,7 +66,7 @@ test('mobile merges topic selection into one column header and preserves theme b
         const box = (await button.boundingBox())!;
         expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeGreaterThanOrEqual(44);
       }
-      await expect(page.locator('.column:visible')).toHaveCSS('background-color', theme === 'dark' ? 'rgb(51, 58, 67)' : 'rgb(243, 245, 243)');
+      await expect(page.locator('.column:visible .column-cards')).toHaveCSS('background-color', theme === 'dark' ? 'rgb(21, 29, 39)' : 'rgb(247, 247, 245)');
       if (width === 320) await shot(page, 'mobile-toolbar-long-' + theme);
       await choose(page, f.other);
       await expect(page.locator('.mobile-topic-count')).toHaveText('2');

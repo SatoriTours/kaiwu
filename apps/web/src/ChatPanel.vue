@@ -29,6 +29,7 @@ import {
   type InteractionOthers,
 } from "./interaction.ts";
 import SubagentBadge from "./SubagentBadge.vue";
+import { getRoundOptions, livePreviewRoundId } from "./result-history.ts";
 const props = defineProps<{
   subagents?: SubagentSummary[];
   conversation: Conversation;
@@ -66,6 +67,7 @@ const emit = defineEmits<{
   resume: [];
   start: [];
   merge: [];
+  complete: [];
   model: [];
   files:[string];
   previewResult:[string];
@@ -103,6 +105,50 @@ const canRetry = computed(() => props.online && props.agentAvailable && !props.p
  !['starting', 'running'].includes(props.conversation.runState));
 const deliveryActive=computed(()=>props.delivery?isDeliveryActive(props.delivery.phase):false);
 const chatFilter = ref<'all' | 'questions'>('all');
+const rounds = computed(() => props.conversation.rounds ?? []);
+const latestRoundId = computed(() => rounds.value.at(-1)?.id ?? '');
+const liveResultRoundId = computed(() => livePreviewRoundId(props.task, props.conversation, props.execution));
+const roundOptions = computed(() => getRoundOptions(rounds.value, props.conversation));
+const selectedRoundId = ref('');
+const viewingHistoricalRound = computed(() => !!selectedRoundId.value && selectedRoundId.value !== latestRoundId.value);
+const selectedIsLiveDevelopmentResult = computed(() =>
+  viewingHistoricalRound.value && !!liveResultRoundId.value && selectedRoundId.value === liveResultRoundId.value
+);
+const selectedRoundOption = computed(() => roundOptions.value.find(o => o.id === selectedRoundId.value));
+
+watch(() => props.conversation.id, () => {
+  selectedRoundId.value = '';
+});
+watch(rounds, (list) => {
+  if (selectedRoundId.value && !list.some(r => r.id === selectedRoundId.value)) {
+    selectedRoundId.value = '';
+  }
+});
+
+async function selectHistoryRound(roundId: string) {
+  if (!roundId || roundId === latestRoundId.value) {
+    await returnToLatest();
+    return;
+  }
+  selectedRoundId.value = roundId;
+  if (chatFilter.value !== 'all') chatFilter.value = 'all';
+  userInteractedScroll.value = true;
+  await nextTick();
+  const target = Array.from(messages.value?.querySelectorAll<HTMLElement>('[data-round-id]') ?? [])
+    .find(el => el.dataset.roundId === roundId);
+  if (target && messages.value) {
+    target.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+  }
+}
+
+async function returnToLatest() {
+  selectedRoundId.value = '';
+  userInteractedScroll.value = true;
+  await nextTick();
+  if (messages.value) {
+    messages.value.scrollTop = messages.value.scrollHeight;
+  }
+}
 
 const rawChatEntries = computed(() =>
   groupChatMessages(props.conversation.messages, {
@@ -433,6 +479,38 @@ const deliveryLabels: Record<string, string> = {
         @extendBudget="s => emit('extendBudgetDelivery', s)"
       />
     </div>
+    <nav v-if="roundOptions.length > 1" class="round-history-bar" aria-label="多轮记录导航">
+      <div class="round-history-head">
+        <span class="round-history-label">多轮记录 · {{ roundOptions.length }} 轮</span>
+        <div class="round-history-chips" role="group" aria-label="选择轮次">
+          <button
+            v-for="(opt, idx) in roundOptions"
+            :key="opt.id"
+            type="button"
+            class="round-history-chip"
+            :class="{
+              'is-latest': opt.id === latestRoundId,
+              'is-active': selectedRoundId ? selectedRoundId === opt.id : opt.id === latestRoundId,
+            }"
+            :aria-pressed="selectedRoundId ? selectedRoundId === opt.id : opt.id === latestRoundId"
+            :title="opt.label"
+            @click="selectHistoryRound(opt.id)"
+          >
+            <span class="round-chip-tag">{{ opt.id === latestRoundId ? '当前' : '#' + (idx + 1) }}</span>
+            <span v-if="opt.timeStr" class="round-chip-time">{{ opt.timeStr }}</span>
+            <span class="round-chip-summary">{{ opt.requestSummary }}</span>
+          </button>
+        </div>
+      </div>
+      <div v-if="viewingHistoricalRound" class="round-history-active-banner" :class="{ 'is-live-result': selectedIsLiveDevelopmentResult }" role="status">
+        <div class="round-banner-info">
+          <strong>{{ selectedIsLiveDevelopmentResult ? '正在查看最新开发成果' : '正在查看历史轮次' }}</strong>
+          <span v-if="selectedRoundOption?.timeStr" class="round-banner-time">{{ selectedRoundOption.timeStr }}</span>
+          <span class="round-banner-note">{{ selectedIsLiveDevelopmentResult ? '后续仍有普通对话，操作可用性以当前实时状态为准' : '仅只读展示当轮记录与依据，不代表当前工作区' }}</span>
+        </div>
+        <button type="button" class="round-return-latest" @click="returnToLatest">{{ selectedIsLiveDevelopmentResult ? '返回最新对话' : '返回最新' }}</button>
+      </div>
+    </nav>
     <div
       class="messages"
       id="messages"
@@ -445,7 +523,8 @@ const deliveryLabels: Record<string, string> = {
         :key="entry.id"
         class="message"
         :data-message-id="entry.updates?.length ? entry.updates.map(u => u.id).join(' ') : entry.message.id"
-        :class="[entry.role, { 'question-clickable': chatFilter === 'questions' }]"
+        :data-round-id="entry.round?.id"
+        :class="[entry.role, { 'question-clickable': chatFilter === 'questions', 'is-selected-round': !!entry.round && selectedRoundId === entry.round.id }]"
         :data-delivery="entry.message.delivery"
         :tabindex="chatFilter === 'questions' ? 0 : undefined"
         :role="chatFilter === 'questions' ? 'button' : undefined"
@@ -466,6 +545,8 @@ const deliveryLabels: Record<string, string> = {
           :message="entry.message"
           :updates="entry.updates"
           :is-latest="index === chatEntries.length - 1"
+          :is-multi-round="roundOptions.length > 1"
+          :selected-round="!!entry.round && selectedRoundId === entry.round.id"
           :task="task"
           :conversation="conversation"
           :git="git"
@@ -477,6 +558,7 @@ const deliveryLabels: Record<string, string> = {
           @files="id => emit('files', id)"
           @preview="id => emit('previewResult', id)"
           @merge="emit('merge')"
+          @complete="emit('complete')"
           @reply="showLatestReply"
         />
         <template v-else-if="entry.role !== 'assistant'"><MarkdownContent class="text" :text="entry.message.text" /><AttachmentList :items="entry.message.attachments??[]" :conversation-id="conversation.id" /></template>
@@ -591,8 +673,8 @@ const deliveryLabels: Record<string, string> = {
           @input="emit('draft', ($event.target as HTMLTextAreaElement).value)"
         />
         <div class="row">
-          <button type="button" aria-label="添加附件" title="添加图片或文件，也可粘贴／拖入" :disabled="uploading||pending||!online" @click="attachmentInput?.click()">＋</button>
-          <button type="button" aria-label="截图" title="截图（需要浏览器安全上下文）" :disabled="uploading||pending||!online" @click="emit('screenshot')">▣</button>
+          <button type="button" class="composer-icon-btn" aria-label="添加附件" title="添加图片或文件，也可粘贴／拖入" :disabled="uploading||pending||!online" @click="attachmentInput?.click()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+          <button type="button" class="composer-icon-btn" aria-label="截图" title="截图（需要浏览器安全上下文）" :disabled="uploading||pending||!online" @click="emit('screenshot')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/></svg></button>
         <button
           class="preview-toggle"
           :aria-label="previewing ? '返回编辑' : '预览 Markdown'"

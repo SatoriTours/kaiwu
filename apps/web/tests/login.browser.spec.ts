@@ -22,7 +22,7 @@ test.describe("Login page redesign", () => {
     // Brand is ABOVE the card
     const brand = loginPage.locator(".brand");
     await expect(brand).toBeVisible();
-    await expect(brand.locator(".mark")).toHaveText("悟");
+    await expect(brand.locator(".mark svg.brand-svg")).toBeVisible();
     await expect(brand.locator(".brand-name")).toHaveText("开悟");
 
     // Card content
@@ -77,8 +77,11 @@ test.describe("Login page redesign", () => {
     expect(cardBox).not.toBeNull();
     expect(Math.round(cardBox!.width)).toBe(384);
 
-    // Save actual desktop screenshot for visual verification
-    await page.screenshot({ path: resolve("../../docs/design/login-redesign-actual-desktop.png") });
+    // Save actual desktop screenshot only when artifact output dir is explicitly requested
+    if (process.env.KAIWU_LOGIN_ARTIFACTS) {
+      mkdirSync(resolve(process.env.KAIWU_LOGIN_ARTIFACTS), { recursive: true });
+      await page.screenshot({ path: resolve(process.env.KAIWU_LOGIN_ARTIFACTS, "login-redesign-actual-desktop.png") });
+    }
 
     // Check brand position is above card
     const brandBox = await brand.boundingBox();
@@ -214,8 +217,11 @@ test.describe("Login page redesign", () => {
     const loginPage = page.locator(".login-page");
     await expect(loginPage).toBeVisible();
 
-    // Save actual mobile screenshot for visual verification
-    await page.screenshot({ path: resolve("../../docs/design/login-redesign-actual-mobile.png") });
+    // Save actual mobile screenshot only when artifact output dir is explicitly requested
+    if (process.env.KAIWU_LOGIN_ARTIFACTS) {
+      mkdirSync(resolve(process.env.KAIWU_LOGIN_ARTIFACTS), { recursive: true });
+      await page.screenshot({ path: resolve(process.env.KAIWU_LOGIN_ARTIFACTS, "login-redesign-actual-mobile.png") });
+    }
 
     let scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     let clientWidth = await page.evaluate(() => document.documentElement.clientWidth);

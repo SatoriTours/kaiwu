@@ -125,10 +125,12 @@ function actionLabel(task: Task) {
 <template>
   <section ref="boardRoot" class="board-side" aria-label="项目任务看板" @focusin="rememberBoardFocus" @focusout="forgetBoardFocus">
     <div v-if="!isMobile || waitingCount" class="toolbar" :class="{ 'mobile-waiting-toolbar': isMobile }">
+      <h1 v-if="!isMobile" class="board-heading">功能专题</h1>
       <span class="running">{{ tasks.length }} 个任务</span>
       <span v-if="waitingCount" class="board-interaction-count" role="status">{{ waitingCount }} 项待你处理</span>
       <button
         v-if="!isMobile"
+        class="board-add-topic"
         data-action="new-topic"
         :disabled="!online"
         @click="emit('addTopic')"
@@ -200,17 +202,14 @@ function actionLabel(task: Task) {
               :aria-label="'删除专题 ' + topic.name"
               :disabled="!online"
               @click="emit('deleteTopic', topic)"
-            >
-              ⋯</button
+            ><svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg></button
             ><button
               class="icon"
               data-action="column-new-task"
               :aria-label="'在 ' + topic.name + ' 新建任务'"
               :disabled="!online"
               @click="emit('addTask', topic.id)"
-            >
-              ＋
-            </button>
+            ><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
           </div>
         </header>
         <div class="column-cards" @scroll="closeMenu">
@@ -308,7 +307,7 @@ function actionLabel(task: Task) {
                 />
               </button>
               <div class="task-actions-menu" @focusout="menuBlur" @click.stop @keydown.stop>
-                <button type="button" class="task-menu-toggle" aria-label="任务操作" title="任务操作" aria-haspopup="menu" :aria-expanded="openMenu===task.id" :aria-controls="'task-menu-'+task.id" @click.stop="toggleMenu(task.id,$event)">⋯</button>
+                <button type="button" class="task-menu-toggle" aria-label="任务操作" title="任务操作" aria-haspopup="menu" :aria-expanded="openMenu===task.id" :aria-controls="'task-menu-'+task.id" @click.stop="toggleMenu(task.id,$event)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg></button>
                 <div v-if="openMenu===task.id" :id="'task-menu-'+task.id" :style="menuPosition" class="task-menu-panel" role="menu" aria-label="任务操作" @keydown="menuKeys">
                   <button role="menuitem" @click="openMenu='';emit('select',task)">打开任务对话</button>
                   <button v-if="completion(task)" role="menuitem" @click="openMenu='';menuTrigger?.focus();emit('complete',task)">标记任务完成</button>
@@ -327,5 +326,5 @@ function actionLabel(task: Task) {
 </template>
 
 <style scoped>
-.task-actions-menu{position:relative;flex-shrink:0}.task-menu-toggle{border:0;background:transparent;color:var(--muted);width:26px;min-height:28px;padding:0;font-size:16px}.task-menu-panel{position:absolute;right:0;bottom:32px;width:180px;border:1px solid var(--border);border-radius:8px;background:var(--theme-surface,#fff);padding:5px;box-shadow:0 6px 20px var(--theme-shadow,#17203220);z-index:2}.task-menu-panel button{display:flex;width:100%;text-align:left;min-height:32px;border:0;background:transparent;font-size:12px;padding:5px 9px}.task-menu-panel button:hover{background:var(--theme-hover,#f0f3ef)}
+.task-actions-menu{position:relative;flex-shrink:0}.task-menu-toggle{border:0;background:transparent;color:var(--ink-muted);width:28px;min-height:28px;padding:0;font-size:16px}.task-menu-panel{position:absolute;right:0;bottom:32px;width:184px;border:1px solid var(--line-hairline);border-radius:8px;background:var(--bg-card);padding:5px;box-shadow:var(--shadow-popover);z-index:2}.task-menu-panel button{display:flex;align-items:center;width:100%;text-align:left;min-height:34px;border:0;border-radius:6px;background:transparent;color:var(--ink-primary);font-size:13px;padding:6px 10px}.task-menu-panel button:hover{background:var(--bg-subtle)}
 </style>

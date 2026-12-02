@@ -201,3 +201,53 @@ export function isEquivalentRepo(url1?: string, url2?: string): boolean {
   if (!p1.owner || !p1.name || !p2.owner || !p2.name) return false;
   return p1.owner.toLowerCase() === p2.owner.toLowerCase() && p1.name.toLowerCase() === p2.name.toLowerCase();
 }
+
+/**
+ * 精确格式化秒数超时，绝不硬编码或向上误舍入（例如 420 -> "420 秒 (7 分钟)"，5400 -> "5400 秒 (1 小时 30 分钟)"）。
+ */
+export function formatDurationSeconds(seconds?: number): string {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) {
+    return '未配置';
+  }
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const remSeconds = total % 60;
+  if (hours === 0 && minutes === 0) {
+    return `${total} 秒`;
+  }
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours} 小时`);
+  if (minutes > 0) parts.push(`${minutes} 分钟`);
+  if (remSeconds > 0) parts.push(`${remSeconds} 秒`);
+  return `${total} 秒 (${parts.join(' ')})`;
+}
+
+export type PolicyReadResult<T = any> =
+  | { status: 'draft'; policy: T }
+  | { status: 'enabled_readonly'; policy: T }
+  | { status: 'unknown'; reason: string };
+
+/**
+ * 校验 delivery/policy 响应是否包含明确的 boolean enabled 状态；
+ * 缺失 policy 或 enabled 非 boolean 时一律 fail closed（unknown），禁止回退为未启用草稿。
+ */
+export function classifyDeliveryPolicyResponse<T extends { enabled?: unknown }>(
+  res: { policy?: T } | null | undefined
+): PolicyReadResult<T> {
+  if (!res || !res.policy || typeof res.policy !== 'object') {
+    return {
+      status: 'unknown',
+      reason: '服务端未返回完整的交付策略对象，已按只读保护阻断编辑与草稿保存。',
+    };
+  }
+  if (typeof res.policy.enabled !== 'boolean') {
+    return {
+      status: 'unknown',
+      reason: '服务端返回的交付策略缺少明确的启用状态，无法确认是否已启用，已按只读保护阻断编辑与草稿保存。',
+    };
+  }
+  return res.policy.enabled
+    ? { status: 'enabled_readonly', policy: res.policy }
+    : { status: 'draft', policy: res.policy };
+}

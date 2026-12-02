@@ -51,23 +51,24 @@ test('title leads, identity sits below, and theme-local card styling leaves chat
   await expect(card.getByRole('heading', { name: title, exact: true })).toBeVisible();
   await expect(card.locator('.task-select')).toHaveAccessibleName('选择任务 ' + title);
   await expect(card.locator('.task-select')).toHaveAccessibleDescription('未开始');
-  for (const [theme, color] of [['light', 'rgb(255, 255, 255)'], ['dark', 'rgb(48, 54, 62)']] as const) {
+  for (const [theme, color] of [['light', 'rgb(255, 255, 255)'], ['dark', 'rgb(26, 35, 47)']] as const) {
     await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
     await page.mouse.move(1400, 850);
     await expect(card).toHaveCSS('background-color', color);
-    await expect(card).toHaveCSS('padding', '14px');
-    await expect(card).toHaveCSS('border-radius', '7px');
+    await expect(card).toHaveCSS('padding', '12px 13px 10px');
+    await expect(card).toHaveCSS('border-radius', '8px');
     await expect(card.locator('h3')).toHaveCSS('font-size', '14px');
-    await expect(page.locator('.column').first()).toHaveCSS('background-color', theme === 'dark' ? 'rgb(51, 58, 67)' : 'rgb(243, 245, 243)');
+    await expect(page.locator('.column').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(page.locator('.column-cards').first()).toHaveCSS('background-color', theme === 'dark' ? 'rgb(21, 29, 39)' : 'rgb(247, 247, 245)');
     await shot(page, 'cards-' + theme + '-desktop');
   }
   await page.evaluate(() => document.documentElement.dataset.theme = 'system');
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(card).toHaveCSS('background-color', 'rgb(48, 54, 62)');
-  await expect(page.locator('.column').first()).toHaveCSS('background-color', 'rgb(51, 58, 67)');
+  await expect(card).toHaveCSS('background-color', 'rgb(26, 35, 47)');
+  await expect(page.locator('.column-cards').first()).toHaveCSS('background-color', 'rgb(21, 29, 39)');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(card).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(page.locator('.column').first()).toHaveCSS('background-color', 'rgb(243, 245, 243)');
+  await expect(page.locator('.column-cards').first()).toHaveCSS('background-color', 'rgb(247, 247, 245)');
   await card.locator('.task-select').click();
   await expect(page.getByRole('dialog', { name: '聊天面板', exact: true })).toBeVisible();
   await expect(page.locator('.chat')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
@@ -206,7 +207,12 @@ test('render-only state snapshots keep attention, Git, subagents and delivery in
   for (let i = 0; i < ids.length; i++) {
     const card = page.locator('[data-taskid="' + ids[i] + '"]');
     await expect(card.locator('.task-status')).toHaveAttribute('data-status', statuses[i]);
-    await expect(card.locator('.task-status')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const pillStatuses = ['running', 'waiting_user', 'needs_confirmation', 'failed'];
+    if (pillStatuses.includes(statuses[i])) {
+      await expect(card.locator('.task-status')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    } else {
+      await expect(card.locator('.task-status')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    }
   }
   const running = page.locator('[data-taskid="' + ids[1] + '"]');
   const waiting = page.locator('[data-taskid="' + ids[2] + '"]');
@@ -221,7 +227,7 @@ test('render-only state snapshots keep attention, Git, subagents and delivery in
   for (const theme of ['light', 'dark']) {
     await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
     await page.mouse.move(1400, 1150);
-    await expect(waiting).toHaveCSS('background-color', theme === 'dark' ? 'rgb(48, 54, 62)' : 'rgb(255, 255, 255)');
+    await expect(waiting).toHaveCSS('background-color', theme === 'dark' ? 'rgb(26, 35, 47)' : 'rgb(255, 255, 255)');
     await shot(page, 'cards-states-' + theme + '-desktop');
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 1200 });

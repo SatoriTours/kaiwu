@@ -9,6 +9,8 @@ import { gitStatusLabel } from './git.ts';
 import { isDeliveryActive } from './delivery.ts';
 import { isWebPreviewable } from './preview.ts';
 import type { TaskPreview } from './types.ts';
+import { formatRoundTime, livePreviewRoundId } from './result-history.ts';
+import { createCompletionIntent } from './task-completion.ts';
 
 const props = withDefaults(
   defineProps<{
@@ -18,6 +20,8 @@ const props = withDefaults(
     message?: Message;
     updates?: Message[];
     isLatest?: boolean;
+    isMultiRound?: boolean;
+    selectedRound?: boolean;
     task?: Task;
     git?: GitStatus;
     execution?: Execution;
@@ -29,6 +33,8 @@ const props = withDefaults(
   }>(),
   {
     isLatest: false,
+    isMultiRound: false,
+    selectedRound: false,
     online: true,
     pending: false,
   }
@@ -38,6 +44,7 @@ const emit = defineEmits<{
   preview: [roundId: string];
   files: [roundId: string];
   merge: [];
+  complete: [];
   reply: [messageId: string];
 }>();
 
@@ -68,9 +75,19 @@ const loading = computed(() => !!effectiveEntry.value.loading && !props.stopPend
 const round = computed(() => effectiveEntry.value.round);
 const report = computed(() => round.value?.report);
 
+const liveRoundId = computed(() => livePreviewRoundId(props.task, props.conversation, props.execution));
+
 const roundTools = computed<ToolRecord[]>(() => {
-  if (round.value) return round.value.tools ?? [];
-  if (props.isLatest && props.execution?.tools?.length) return props.execution.tools;
+  if (round.value) {
+    if (round.value.id?.startsWith('legacy:') && !round.value.tools?.length) {
+      const rounds = props.conversation?.rounds ?? [];
+      return rounds.at(-1)?.id === round.value.id ? (props.execution?.tools ?? []) : [];
+    }
+    return round.value.tools ?? [];
+  }
+  if (props.isLatest && liveRoundId.value?.startsWith('legacy:') && props.execution?.tools?.length) {
+    return props.execution.tools;
+  }
   return [];
 });
 
@@ -95,33 +112,47 @@ const links = computed(() => {
 
 const deliveryActive = computed(() => (props.delivery ? isDeliveryActive(props.delivery.phase) : false));
 
-// Result actions for latest round only
-const presentation = computed(() => {
-  if (!props.task) return undefined;
-  return taskState(props.task, props.conversation, props.execution, round.value?.id);
-});
-
 const latestPresentation = computed(() => {
   if (!props.task) return undefined;
   return taskState(props.task, props.conversation, props.execution);
 });
 
-const currentResult = computed(() => !!latestPresentation.value?.resultRoundId &&
-  (round.value ? latestPresentation.value.resultRoundId === round.value.id : props.isLatest));
+const currentResult = computed(() => {
+  const id = liveRoundId.value;
+  if (!id) return false;
+  if (round.value) return !!round.value.id && round.value.id === id;
+  return !!props.isLatest && id.startsWith('legacy:');
+});
 // A finished chat turn is not necessarily a development result (project chat
 // and task discussion before development have no execution at all).
-const historical = computed(() => !!props.task?.executionId && !!round.value && ['finished','confirmed'].includes(round.value.phase) && !currentResult.value);
+const historical = computed(() =>
+  !!props.task?.executionId &&
+  !!round.value?.id &&
+  (round.value.phase === 'finished' || round.value.phase === 'confirmed') &&
+  !currentResult.value
+);
+const isCurrentRound = computed(() => {
+  const rounds = props.conversation?.rounds ?? [];
+  if (round.value && rounds.length) return round.value.id === rounds.at(-1)?.id;
+  return !!props.isLatest;
+});
+const roundTime = computed(() => formatRoundTime(round.value?.startedAt));
 const historicalResultVisible = ref(false);
 const hasDetails = computed(() => !!report.value || !!roundTools.value.length || !!round.value?.reportError || updatesList.value.length > 1);
 const missingChecks = computed(() => (report.value?.checks ?? []).filter(c => c.claim !== 'not_run' && !roundTools.value.some(t => t.id === c.toolId && !!t.result)).length);
 const evidencedChecks = computed(() => (report.value?.checks ?? []).filter(c => roundTools.value.some(t => t.id === c.toolId && !!t.result && !t.failed)).length);
+const returnedToolCount = computed(() => roundTools.value.filter(t => !!t.result).length);
+const failedToolCount = computed(() => roundTools.value.filter(t => !!t.failed).length);
+const primaryTools = computed(() => roundTools.value.slice(0, 3));
+const extraTools = computed(() => roundTools.value.slice(3));
 
 const confirmable = computed(() => {
-  if (!currentResult.value || !latestPresentation.value) return false;
+  if (!currentResult.value || !latestPresentation.value || !liveRoundId.value) return false;
   return (
     !deliveryActive.value &&
     latestPresentation.value.status !== 'waiting_user' &&
-    !!latestPresentation.value.confirmRoundId
+    !!latestPresentation.value.confirmRoundId &&
+    latestPresentation.value.confirmRoundId === liveRoundId.value
   );
 });
 
@@ -129,6 +160,75 @@ const completedConfirmed = computed(() => {
   if (!currentResult.value || !latestPresentation.value) return false;
   return latestPresentation.value.status === 'completed' && latestPresentation.value.resultConfirmed;
 });
+
+const completionEligible = computed(() => {
+  if (!confirmable.value || !props.task) return false;
+  return !!createCompletionIntent({
+    task: props.task,
+    conversation: props.conversation,
+    execution: props.execution,
+    delivery: props.delivery,
+    online: props.online,
+    pending: props.pending || !!props.stopPending,
+  });
+});
+
+const canShowMergeAction = computed(() =>
+  !!props.task?.executionId && !deliveryActive.value && props.git?.state !== 'merged'
+);
+
+const workspaceFact = computed(() => {
+  const dirtyCount = Array.isArray(props.git?.dirtyFiles) ? props.git.dirtyFiles.length : 0;
+  if (dirtyCount > 0) return `有 ${dirtyCount} 项未提交改动`;
+  if (props.git?.state === 'ahead') return `任务分支领先 ${props.git.mainBranch || '主分支'}`;
+  if (props.git?.state === 'merged') return `已合并至 ${props.git.mainBranch || '主分支'}`;
+  if (props.git) return gitStatusLabel(props.git);
+  if (report.value?.results?.length) return `AI 报告 ${report.value.results.length} 项成果`;
+  return '待核对工作区改动';
+});
+
+const verificationFact = computed(() => {
+  if (report.value?.checks?.length) {
+    if (failedToolCount.value > 0) return `工具失败 ${failedToolCount.value} 项 · 需先复核`;
+    if (missingChecks.value > 0) return `AI 报告 ${report.value.checks.length} 项 · ${evidencedChecks.value} 项有依据（${missingChecks.value} 项待核实）`;
+    return `${evidencedChecks.value}/${report.value.checks.length} 项有本轮工具依据`;
+  }
+  if (roundTools.value.length > 0) {
+    if (failedToolCount.value > 0) return `${returnedToolCount.value}/${roundTools.value.length} 项已返回 · ${failedToolCount.value} 项失败`;
+    return `${returnedToolCount.value}/${roundTools.value.length} 项工具已返回 · 无验证报告`;
+  }
+  return '本轮无验证依据 · 确认不改写为通过';
+});
+
+const gitFact = computed(() => {
+  if (!props.git) return '尚未读取 Git 状态';
+  return props.git.mainBranch ? `${gitStatusLabel(props.git)} · ${props.git.mainBranch}` : gitStatusLabel(props.git);
+});
+
+function toolPreview(tool: ToolRecord): string {
+  const raw = tool.input?.trim();
+  if (!raw) return '';
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw);
+      const val = parsed?.command ?? parsed?.cmd ?? parsed?.path ?? parsed?.file_path ?? parsed?.file ?? parsed?.pattern;
+      if (typeof val === 'string' && val.trim()) {
+        const clean = val.replace(/\s+/g, ' ').trim();
+        return clean.length > 64 ? clean.slice(0, 64) + '…' : clean;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  const clean = raw.replace(/\s+/g, ' ').trim();
+  return clean.length > 64 ? clean.slice(0, 64) + '…' : clean;
+}
+
+function toolStatusLabel(tool: ToolRecord): string {
+  if (tool.failed) return '失败';
+  if (tool.result) return '已返回';
+  return loading.value ? '执行中' : '未收到回执';
+}
 
 const previewButtonLabel = computed(() => {
   if (props.preview && isWebPreviewable(props.preview)) {
@@ -158,14 +258,21 @@ function evidenceLabel(check: ReportCheck) {
   return '执行中';
 }
 function onPreviewClick() {
-  if (latestPresentation.value?.resultRoundId) {
-    emit('preview', latestPresentation.value.resultRoundId);
+  if (liveRoundId.value) {
+    emit('preview', liveRoundId.value);
   }
 }
 </script>
 
 <template>
-  <div class="assistant-turn-container" :class="{historical}">
+  <div class="assistant-turn-container" :class="{ historical, 'is-current-round': isMultiRound && isCurrentRound, 'is-selected-round': selectedRound }">
+    <div v-if="isMultiRound && round" class="round-turn-meta">
+      <span class="round-pill" :class="isCurrentRound || currentResult ? 'current' : selectedRound ? 'selected' : 'historical'">
+        {{ isCurrentRound ? '当前轮' : currentResult ? '最新开发成果' : selectedRound ? '已选历史轮' : '历史轮次' }}
+      </span>
+      <span v-if="roundTime" class="round-turn-time">{{ roundTime }}</span>
+      <span v-if="round.phase === 'confirmed'" class="round-confirmed-tag">已确认</span>
+    </div>
     <div class="message-bubble" :class="{'history-body':historical}">
       <MarkdownContent v-if="summary" class="assistant-summary-markdown" :text="summary" />
       <div v-if="links.length" class="reply-links" aria-label="结果链接">
@@ -176,6 +283,80 @@ function onPreviewClick() {
         {{ report.checks.length }} 项检查 · {{ evidencedChecks }} 项有执行依据
       </p>
       <p v-if="missingChecks" class="verification-warning">{{ missingChecks }} 项缺少本轮依据，待核实</p>
+
+      <!-- V3 Direct Tool Evidence (latest eligible development result only) -->
+      <section v-if="currentResult && !deliveryActive" class="v3-tool-evidence" aria-label="实际工具依据">
+        <div class="v3-evidence-head">
+          <div class="v3-evidence-title">
+            <strong>实际工具依据</strong>
+            <span class="v3-evidence-count">
+              <template v-if="roundTools.length">共 {{ roundTools.length }} 项 · {{ returnedToolCount }} 已返回<template v-if="failedToolCount"> · {{ failedToolCount }} 失败</template></template>
+              <template v-else>本轮未记录</template>
+            </span>
+          </div>
+          <span class="v3-evidence-sep">与 AI 摘要独立</span>
+        </div>
+        <ul v-if="primaryTools.length" class="v3-tool-list">
+          <li v-for="tool in primaryTools" :key="tool.id" class="v3-tool-row">
+            <span class="v3-tool-name">{{ tool.name }}</span>
+            <span v-if="toolPreview(tool)" class="v3-tool-cmd">{{ toolPreview(tool) }}</span>
+            <span class="v3-tool-state" :class="{ failed: tool.failed, returned: !tool.failed && !!tool.result }">{{ toolStatusLabel(tool) }}</span>
+          </li>
+        </ul>
+        <details v-if="extraTools.length" class="v3-tool-more">
+          <summary>展开其余 {{ extraTools.length }} 项工具记录</summary>
+          <ul class="v3-tool-list">
+            <li v-for="tool in extraTools" :key="tool.id" class="v3-tool-row">
+              <span class="v3-tool-name">{{ tool.name }}</span>
+              <span v-if="toolPreview(tool)" class="v3-tool-cmd">{{ toolPreview(tool) }}</span>
+              <span class="v3-tool-state" :class="{ failed: tool.failed, returned: !tool.failed && !!tool.result }">{{ toolStatusLabel(tool) }}</span>
+            </li>
+          </ul>
+        </details>
+        <p v-if="!roundTools.length" class="v3-tool-empty">本轮未记录到实际工具调用；AI 文字说明不自动等同于已执行修改或测试。</p>
+      </section>
+
+      <!-- V3 Decision Card (latest eligible development result awaiting acceptance only) -->
+      <section v-if="confirmable" class="v3-decision-card" aria-label="成果验收决策">
+        <div class="v3-decision-head">
+          <strong>本轮成果待验收 · 有依据的下一步</strong>
+          <span>确认完成与 Git 合并彼此独立</span>
+        </div>
+        <dl class="v3-decision-facts">
+          <div class="v3-fact-cell">
+            <dt>工作区变动</dt>
+            <dd>{{ workspaceFact }}</dd>
+          </div>
+          <div class="v3-fact-cell">
+            <dt>工具与验证</dt>
+            <dd>{{ verificationFact }}</dd>
+          </div>
+          <div class="v3-fact-cell">
+            <dt>Git 状态</dt>
+            <dd>{{ gitFact }}</dd>
+          </div>
+        </dl>
+        <div class="v3-decision-actions">
+          <button
+            type="button"
+            class="primary v3-confirm-btn"
+            :disabled="!completionEligible"
+            @click.stop="emit('complete')"
+          >
+            确认任务完成
+          </button>
+          <button
+            v-if="canShowMergeAction"
+            type="button"
+            class="v3-merge-btn"
+            :disabled="!online || pending || stopPending || task?.status === 'running'"
+            @click.stop="emit('merge')"
+          >
+            合并到主分支…
+          </button>
+        </div>
+      </section>
+
       <div v-if="loading || hasDetails || currentResult || historical || round" class="reply-footer">
     <details v-if="loading || hasDetails || round" class="assistant-turn-details">
       <summary class="assistant-turn-summary" :aria-label="loading ? undefined : '执行详情'" :class="{'pending-line':loading}"><span v-if="loading" class="turn-spinner" aria-hidden="true"></span><span :role="loading ? 'status' : undefined">{{ loading ? (roundTools.length || report ? '正在开发…' : '正在回复…') : '执行详情' }}</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m7 10 5 5 5-5"/></svg></summary>
@@ -265,7 +446,7 @@ function onPreviewClick() {
         <!-- 4. Report error if any -->
         <p v-if="round?.reportError" class="check-missing" role="status">{{ round.reportError }}</p>
 
-      <dl v-if="round" class="reply-info"><dt>执行端</dt><dd>pi · {{task?'任务':'项目'}} Agent</dd><dt>时间</dt><dd>{{new Date(round.startedAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}}</dd><dt>轮次</dt><dd>{{round.id}}</dd><dt v-if="conversation">会话</dt><dd v-if="conversation">{{conversation.sessionId}}</dd></dl>
+      <dl v-if="round" class="reply-info"><dt>执行端</dt><dd>pi · {{task?'任务':'项目'}} Agent</dd><template v-if="roundTime"><dt>时间</dt><dd>{{roundTime}}</dd></template><dt>轮次</dt><dd>{{round.id}}</dd><dt v-if="conversation">会话</dt><dd v-if="conversation">{{conversation.sessionId}}</dd></dl>
       </div>
     </details>
 
@@ -276,7 +457,7 @@ function onPreviewClick() {
           <button type="button" class="compact-btn" @click.stop="onPreviewClick">
             {{ previewButtonLabel }}
           </button>
-          <button v-if="preview?.artifacts?.length" type="button" class="compact-btn" :disabled="!online || pending" @click.stop="emit('files', latestPresentation!.resultRoundId!)">文件产物（{{preview.artifacts.length}}）</button>
+          <button v-if="preview?.artifacts?.length && liveRoundId" type="button" class="compact-btn" :disabled="!online || pending" @click.stop="emit('files', liveRoundId)">文件产物（{{preview.artifacts.length}}）</button>
 
         </div>
       </template>
@@ -288,10 +469,10 @@ function onPreviewClick() {
             <span v-else-if="git && !deliveryActive" class="unmerged-label">{{ gitStatusLabel(git) }}<template v-if="git?.mainBranch"> · {{ git.mainBranch }}</template></span>
           </div>
           <div class="completed-compact-actions">
-            <button type="button" class="compact-btn" @click.stop="emit('preview', latestPresentation!.resultRoundId!)">
+            <button type="button" class="compact-btn" @click.stop="onPreviewClick">
               {{ previewButtonLabel }}
             </button>
-            <button v-if="preview?.artifacts?.length" type="button" class="compact-btn" :disabled="!online || pending" @click.stop="emit('files', latestPresentation!.resultRoundId!)">文件产物（{{preview.artifacts.length}}）</button>
+            <button v-if="preview?.artifacts?.length && liveRoundId" type="button" class="compact-btn" :disabled="!online || pending" @click.stop="emit('files', liveRoundId)">文件产物（{{preview.artifacts.length}}）</button>
           </div>
         </div>
       </template>
@@ -301,9 +482,28 @@ function onPreviewClick() {
     </div>
       </div>
       <div v-if="historicalResultVisible && historical" class="historical-result">
-        <strong>历史结果记录</strong>
+        <div class="historical-result-head">
+          <strong>历史结果记录</strong>
+          <span v-if="roundTime" class="historical-result-time">{{ roundTime }}</span>
+          <span class="historical-readonly-badge">只读</span>
+        </div>
         <p>保留的是当轮回复与执行依据，历史网页效果未存档，不代表当前工作区。</p>
         <MarkdownContent :text="round?.report?.summary || summary" />
+        <ul v-if="round?.report?.results?.length" class="historical-result-items">
+          <li v-for="(item, idx) in round.report.results" :key="idx">{{ item }}</li>
+        </ul>
+        <details v-if="round?.tools?.length" class="historical-result-tools">
+          <summary>本轮执行依据（{{ round.tools.length }} 项）</summary>
+          <ul class="tool-records">
+            <li v-for="tool in round.tools" :key="tool.id">
+              <details>
+                <summary>{{ tool.name }} · {{ tool.failed ? '失败' : tool.result ? '已返回' : '未收到结束回执' }}</summary>
+                <MarkdownContent v-if="tool.input" :text="tool.input" format="json" />
+                <MarkdownContent v-if="tool.result" :text="tool.result" format="json" />
+              </details>
+            </li>
+          </ul>
+        </details>
       </div>
 
     </div>

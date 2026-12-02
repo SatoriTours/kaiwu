@@ -4,28 +4,61 @@ import type {Task,Conversation,Execution,TaskPreview} from './types.ts';
 import MarkdownContent from './MarkdownContent.vue';
 import {taskState} from './task-state.ts';
 import {safePreviewURL, safeArtifactURL, isWebPreviewable} from './preview.ts';
-import {formatResultHeading} from './result-history.ts';
+import {formatResultHeading, getRoundOptions, developmentResultRounds, livePreviewRoundId} from './result-history.ts';
 const props=defineProps<{task:Task;conversation:Conversation;execution?:Execution;roundId:string;preview?:TaskPreview;busy:boolean;online:boolean;error:string;previewBlockedUrl?:string}>();
-const emit=defineEmits<{back:[];chat:[];refresh:[];start:[];stop:[];revise:[];instructions:[]}>();
-const rounds=computed(()=>props.conversation.rounds??[]);
-const round=computed(()=>rounds.value.find(r=>r.id===props.roundId));
-const historical=computed(()=>!!round.value&&round.value.id!==rounds.value.at(-1)?.id);
-const index=computed(()=>rounds.value.findIndex(r=>r.id===props.roundId)+1);
+const emit=defineEmits<{back:[];chat:[];refresh:[];start:[];stop:[];revise:[];instructions:[];selectRound:[string]}>();
+const resultRounds=computed(()=>developmentResultRounds(props.conversation));
+const liveRoundId=computed(()=>livePreviewRoundId(props.task,props.conversation,props.execution)??'');
+const roundOptions=computed(()=>getRoundOptions(resultRounds.value,props.conversation));
+const round=computed(()=>resultRounds.value.find(r=>r.id===props.roundId));
+const isLiveCurrent=computed(()=>!!liveRoundId.value&&props.roundId===liveRoundId.value);
+const historical=computed(()=>!isLiveCurrent.value);
 const presentation=computed(()=>taskState(props.task,props.conversation,props.execution,props.roundId));
 const reply=computed(()=>props.conversation.messages.find(m=>m.id===presentation.value.replyId));
-const tools=computed(()=>round.value?.tools??props.execution?.tools??[]);
-const frameURL=computed(()=>!historical.value&&props.preview?.state==='running'?safePreviewURL(props.preview.url):undefined);
-const canStart=computed(()=>!historical.value&&!!props.preview?.command?.length&&['stopped','failed','running'].includes(props.preview.state));
+const tools=computed(()=>{
+ if(round.value){
+  if(round.value.id.startsWith('legacy:')&&!round.value.tools?.length){
+   const rounds=props.conversation.rounds??[];
+   return rounds.at(-1)?.id===round.value.id?(props.execution?.tools??[]):[];
+  }
+  return round.value.tools??[];
+ }
+ return isLiveCurrent.value&&props.roundId.startsWith('legacy:')?(props.execution?.tools??[]):[];
+});
+const frameURL=computed(()=>isLiveCurrent.value&&props.preview?.state==='running'?safePreviewURL(props.preview.url):undefined);
+const canStart=computed(()=>isLiveCurrent.value&&!!props.preview?.command?.length&&['stopped','failed','running'].includes(props.preview.state));
 const stateLabel=computed(()=>({running:'服务运行中',starting:'正在启动',stopped:'服务已停止',failed:'预览启动失败',unavailable:'暂无网页预览'}[props.preview?.state??'unavailable']));
 const headingText=computed(()=>{
- if(!round.value) return '本轮成果';
- return formatResultHeading(round.value, !historical.value, props.conversation);
+ if(!round.value) return isLiveCurrent.value ? '最新结果' : '历史成果';
+ return formatResultHeading(round.value, isLiveCurrent.value, props.conversation);
 });
 </script>
 <template>
 <section class="result-pane" role="region" aria-label="任务成果与效果">
- <header class="result-toolbar"><button @click="emit('back')">← 返回看板</button><div class="row"><button :disabled="busy||!online" @click="emit('refresh')">刷新状态</button><button class="preview-chat-back" @click="emit('chat')">返回任务对话</button></div></header>
- <div class="result-pane-heading"><h2>{{task.title}}</h2><small :title="headingText">{{headingText}} · {{presentation.resultConfirmed?'你已确认':'待验收'}}</small><p>来自任务独立工作区；Git 合并状态单独核对。</p></div>
+ <header class="result-toolbar"><button @click="emit('back')">← 返回看板</button><div class="row"><button :disabled="busy||!online||historical" @click="emit('refresh')">刷新状态</button><button class="preview-chat-back" @click="emit('chat')">返回任务对话</button></div></header>
+ <div class="result-pane-heading">
+  <div class="result-heading-row">
+   <h2>{{task.title}}</h2>
+   <span class="result-round-badge" :class="historical?'is-historical':'is-latest'">{{historical?'历史记录 · 只读':'最新轮次'}}</span>
+  </div>
+  <small :title="headingText">{{headingText}} · {{presentation.resultConfirmed?'你已确认':'待验收'}}</small>
+  <p>来自任务独立工作区；Git 合并状态单独核对。</p>
+  <div v-if="roundOptions.length>1" class="result-round-bar" role="group" aria-label="切换结果轮次">
+   <button
+    v-for="(opt,idx) in roundOptions"
+    :key="opt.id"
+    type="button"
+    class="result-round-chip"
+    :class="{'is-active':opt.id===roundId,'is-latest':!!liveRoundId&&opt.id===liveRoundId}"
+    :aria-pressed="opt.id===roundId"
+    @click="emit('selectRound',opt.id)"
+   >
+    <span>{{liveRoundId&&opt.id===liveRoundId?'最新':'#'+(idx+1)}}</span>
+    <span v-if="opt.timeStr">{{opt.timeStr}}</span>
+   </button>
+   <button v-if="historical&&liveRoundId" type="button" class="result-return-latest" @click="emit('selectRound',liveRoundId)">返回最新结果</button>
+  </div>
+ </div>
  <div class="result-pane-scroll">
   <p v-if="historical" class="preview-warning">正在查看历史成果记录。当前工作区已用于后续开发，不能以当前预览复现历史效果。</p>
   <div v-if="error" class="preview-warning" role="alert">{{error}}<span> 如操作结果未知，请刷新状态，系统不会自动重发启动或停止命令。</span></div>

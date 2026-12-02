@@ -1,0 +1,3899 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>开悟 · 工作台精修设计稿 V3</title>
+<style>
+/* ==========================================================================
+   开悟工作台 V3 · 设计系统令牌
+   方向：清白纸面 + 墨色文字 + 极少青绿精准强调（深色为石板调，非纯黑）
+   ========================================================================== */
+:root {
+  /* 表面层 */
+  --bg-canvas: #ffffff;
+  --bg-topbar: #ffffff;
+  --bg-tray: #f7f7f5;          /* 仅在任务区使用的近白暖灰专题底，不满高 */
+  --bg-card: #ffffff;
+  --bg-card-hover: #ffffff;
+  --bg-card-selected: #f2fbf9;
+  --bg-subtle: #f4f5f7;
+  --bg-muted: #eef0f3;
+  --bg-user-bubble: #f1f5f9;
+  --bg-code: #f6f8fa;
+  --bg-scrim: rgba(15, 23, 42, 0.34);
+
+  /* 线条层 */
+  --line-hairline: #eceef1;
+  --line-column: #e5e8ec;
+  --line-card: rgba(15, 23, 42, 0.08);
+  --line-card-hover: #cbd5e1;
+  --line-input: #d5dce4;
+  --line-strong: #94a3b8;
+
+  /* 墨色文字层 */
+  --ink-primary: #0f172a;      /* 标题、主操作、卡片主标题 */
+  --ink-secondary: #334155;    /* 聊天正文、表单标签 */
+  --ink-muted: #64748b;        /* 编号、Git、次要说明 */
+  --ink-faint: #94a3b8;        /* 占位符、弱图标 */
+
+  /* 精准青绿强调 */
+  --accent: #0f766e;           /* 文本/图标主青绿，白底对比度 >= 5.4:1 */
+  --accent-bright: #0d9488;    /* 描边/选中轮廓/活跃指示 */
+  --accent-hover: #115e59;
+  --accent-btn: #0f766e;
+  --accent-btn-hover: #115e59;
+  --accent-btn-ink: #ffffff;
+  --accent-soft: #f0fdfa;
+  --accent-soft-2: #ccfbf1;
+  --accent-ring: rgba(13, 148, 136, 0.14);
+  --accent-ink: #ffffff;
+
+  /* 语义状态色（有限分层，高可读） */
+  --st-idle-dot: #94a3b8;
+  --st-idle-text: #475569;
+
+  --st-run-dot: #0284c7;
+  --st-run-text: #0369a1;
+  --st-run-bg: #f0f9ff;
+
+  --st-wait-dot: #d97706;
+  --st-wait-text: #b45309;
+  --st-wait-bg: #fef3c7;
+  --st-wait-line: #f59e0b;
+
+  --st-review-dot: #0d9488;
+  --st-review-text: #0f766e;
+  --st-review-bg: #ecfdf5;
+
+  --st-done-dot: #16a34a;
+  --st-done-text: #15803d;
+
+  --st-fail-dot: #dc2626;
+  --st-fail-text: #b91c1c;
+  --st-fail-bg: #fef2f2;
+
+  --st-pause-dot: #64748b;
+  --st-pause-text: #475569;
+
+  /* 排版 */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+
+  /* 圆角与微阴影 */
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 11px;
+  --r-xl: 14px;
+  --shadow-popover: 0 8px 24px -6px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  --shadow-drawer: -8px 0 28px -12px rgba(15, 23, 42, 0.08);
+  --shadow-modal: 0 20px 44px -12px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+/* 石板深色主题（非纯黑） */
+[data-theme="dark"] {
+  --bg-canvas: #0f141b;
+  --bg-topbar: #121821;
+  --bg-tray: #151d27;
+  --bg-card: #1a232f;
+  --bg-card-hover: #1e2836;
+  --bg-card-selected: #13282a;
+  --bg-subtle: #18212c;
+  --bg-muted: #212c3a;
+  --bg-user-bubble: #1f2b3a;
+  --bg-code: #141c26;
+  --bg-scrim: rgba(6, 10, 16, 0.62);
+
+  --line-hairline: #1f2a37;
+  --line-column: #243141;
+  --line-card: rgba(226, 232, 240, 0.08);
+  --line-card-hover: rgba(226, 232, 240, 0.22);
+  --line-input: #2b3a4d;
+  --line-strong: #475569;
+
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #cbd5e1;
+  --ink-muted: #8b9db4;
+  --ink-faint: #64748b;
+
+  --accent: #2dd4bf;
+  --accent-bright: #14b8a6;
+  --accent-hover: #5eead4;
+  --accent-btn: #0d9488;
+  --accent-btn-hover: #0f766e;
+  --accent-btn-ink: #ffffff;
+  --accent-soft: rgba(45, 212, 191, 0.10);
+  --accent-soft-2: rgba(45, 212, 191, 0.18);
+  --accent-ring: rgba(45, 212, 191, 0.22);
+  --accent-ink: #ffffff;
+
+  --st-idle-dot: #64748b;
+  --st-idle-text: #94a3b8;
+
+  --st-run-dot: #38bdf8;
+  --st-run-text: #7dd3fc;
+  --st-run-bg: rgba(56, 189, 248, 0.12);
+
+  --st-wait-dot: #fbbf24;
+  --st-wait-text: #fcd34d;
+  --st-wait-bg: rgba(251, 191, 36, 0.14);
+  --st-wait-line: #f59e0b;
+
+  --st-review-dot: #2dd4bf;
+  --st-review-text: #5eead4;
+  --st-review-bg: rgba(45, 212, 191, 0.12);
+
+  --st-done-dot: #4ade80;
+  --st-done-text: #86efac;
+
+  --st-fail-dot: #f87171;
+  --st-fail-text: #fca5a5;
+  --st-fail-bg: rgba(248, 113, 113, 0.14);
+
+  --st-pause-dot: #94a3b8;
+  --st-pause-text: #cbd5e1;
+
+  --shadow-popover: 0 12px 32px -6px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(226, 232, 240, 0.09);
+  --shadow-drawer: -12px 0 32px -12px rgba(0, 0, 0, 0.45);
+  --shadow-modal: 0 24px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(226, 232, 240, 0.1);
+}
+
+/* Reset */
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+svg {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.tabular { font-variant-numeric: tabular-nums; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap;
+}
+.hidden { display: none !important; }
+
+/* ==========================================================================
+   主应用壳层：单层 48px 顶栏，无双顶栏堆叠
+   ========================================================================== */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 100vh;
+  background: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.topbar {
+  height: 48px;
+  min-height: 48px;
+  padding: 0 20px;
+  background: var(--bg-topbar);
+  border-bottom: 1px solid var(--line-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  z-index: 30;
+  user-select: none;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* 鲜明品牌落点：几何折面开悟徽标 */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-primary);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+.brand-mark {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.topbar-slash {
+  color: var(--line-input);
+  font-size: 16px;
+  font-weight: 300;
+  flex-shrink: 0;
+}
+
+/* 项目切换按钮 */
+.project-trigger-wrap {
+  position: relative;
+}
+.project-trigger {
+  height: 30px;
+  padding: 0 8px 0 6px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  transition: background 120ms ease;
+  max-width: 190px;
+}
+.project-trigger:hover { background: var(--bg-subtle); }
+.project-trigger span.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-trigger svg { color: var(--ink-muted); }
+
+/* 主视图导航：细下划线区分，不用一排按钮盒 */
+.view-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 48px;
+  margin-left: 8px;
+}
+.view-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  transition: color 120ms ease;
+}
+.view-tab:hover { color: var(--ink-primary); }
+.view-tab.active {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+.view-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent-bright);
+}
+.view-tab svg { width: 15px; height: 15px; opacity: 0.85; }
+.view-tab.active svg { color: var(--accent); opacity: 1; }
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.topbar-chat-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink-secondary);
+  border: 1px solid var(--line-column);
+  background: var(--bg-canvas);
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+.topbar-chat-btn:hover {
+  border-color: var(--line-card-hover);
+  color: var(--ink-primary);
+  background: var(--bg-subtle);
+}
+.topbar-chat-btn.active {
+  border-color: var(--accent-bright);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.topbar-chat-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--accent-bright);
+}
+
+.icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+.icon-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+.icon-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.icon-btn svg { width: 16px; height: 16px; }
+
+.topbar-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--line-hairline);
+  margin: 0 2px;
+}
+
+/* 通用按钮体系 */
+.btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  white-space: nowrap;
+}
+.btn svg { width: 15px; height: 15px; }
+.btn-ghost {
+  color: var(--ink-secondary);
+}
+.btn-ghost:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+.btn-outline {
+  border: 1px solid var(--line-input);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+}
+.btn-outline:hover {
+  border-color: var(--line-strong);
+  background: var(--bg-subtle);
+}
+.btn-primary {
+  background: var(--accent-btn);
+  color: var(--accent-btn-ink);
+  border: 1px solid transparent;
+}
+.btn-primary:hover { background: var(--accent-btn-hover); }
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-danger {
+  background: var(--st-fail-text);
+  color: #ffffff;
+}
+.btn-danger:hover { opacity: 0.92; }
+
+/* 下拉菜单 */
+.popover-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 224px;
+  background: var(--bg-card);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-popover);
+  padding: 5px;
+  z-index: 80;
+}
+.popover-menu.align-right { left: auto; right: 0; }
+.popover-label {
+  padding: 6px 10px 4px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink-muted);
+}
+.popover-item {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13.5px;
+  color: var(--ink-primary);
+  text-align: left;
+  transition: background 100ms ease;
+}
+.popover-item:hover { background: var(--bg-subtle); }
+.popover-item .item-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.popover-item .item-sub { font-size: 12px; color: var(--ink-muted); }
+.popover-item.danger { color: var(--st-fail-text); }
+.popover-divider {
+  height: 1px;
+  background: var(--line-hairline);
+  margin: 4px 6px;
+}
+
+/* ==========================================================================
+   工作区主体：左侧主视图 + 右侧常驻/可收起聊天面板
+   ========================================================================== */
+.workspace-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+.main-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+/* 看板上下文轻条（无营销大标题） */
+.board-strip {
+  padding: 14px 24px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.board-strip-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.board-heading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ink-primary);
+  letter-spacing: -0.01em;
+}
+.board-counts {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+.branch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--ink-muted);
+  background: var(--bg-subtle);
+}
+.branch-chip svg { width: 13px; height: 13px; }
+.waiting-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--st-wait-text);
+  background: var(--st-wait-bg);
+  transition: opacity 120ms ease;
+}
+.waiting-pill:hover { opacity: 0.85; }
+.waiting-pill .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--st-wait-dot);
+}
+.board-strip-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 移动端专题切换条（桌面隐藏） */
+.mobile-view-tabs { display: none; }
+.mobile-topic-bar { display: none; }
+
+/* ==========================================================================
+   功能专题看板：白纸画布 + 细线列头 + 紧贴内容的近白暖灰任务底（绝不满高）
+   ========================================================================== */
+.board-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: auto;
+  padding: 8px 24px 36px;
+}
+
+.board-columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(264px, 1fr));
+  gap: 24px;
+  align-items: start; /* 关键：每列按实际任务高度自然收口，绝不拉成满高灰盒 */
+}
+
+/* 当右侧聊天展开时保持舒适列宽，避免标题单字折行 */
+.workspace-body.chat-open .board-columns {
+  grid-template-columns: repeat(4, minmax(280px, 1fr));
+  gap: 18px;
+}
+
+.topic-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* 列头：无框，直接落于清白纸面，下方一根精致细线分界 */
+.topic-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px 10px;
+  border-bottom: 1px solid var(--line-column);
+  position: relative;
+}
+.topic-head::before {
+  /* 极克制的 18px 短墨线落点，给每列清晰视觉起点 */
+  content: "";
+  position: absolute;
+  left: 2px;
+  bottom: -1px;
+  width: 18px;
+  height: 1.5px;
+  background: var(--ink-primary);
+  opacity: 0.45;
+  transition: width 160ms ease, background 160ms ease, opacity 160ms ease;
+}
+.topic-col:hover .topic-head::before {
+  width: 28px;
+  background: var(--accent-bright);
+  opacity: 1;
+}
+
+.topic-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+.topic-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink-primary);
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topic-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.topic-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.topic-actions .icon-btn {
+  width: 26px;
+  height: 26px;
+  color: var(--ink-faint);
+}
+.topic-col:hover .topic-actions .icon-btn { color: var(--ink-muted); }
+.topic-actions .icon-btn:hover { color: var(--ink-primary); background: var(--bg-subtle); }
+
+/* 仅任务区给予近白暖灰专题底，紧贴卡片，绝不满高、绝不大块异色 */
+.topic-tray {
+  margin-top: 10px;
+  padding: 6px;
+  border-radius: var(--r-lg);
+  background: var(--bg-tray);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.topic-empty {
+  padding: 20px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-muted);
+  border-radius: var(--r-md);
+  border: 1px dashed var(--line-input);
+  background: var(--bg-canvas);
+}
+.topic-empty button {
+  margin-top: 8px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 550;
+}
+.topic-empty button:hover { text-decoration: underline; }
+
+/* ==========================================================================
+   任务卡片：克制轮廓、标题优先、12px+ 可读元数据、悬停/选中才强调轮廓
+   ========================================================================== */
+.task-card {
+  position: relative;
+  background: var(--bg-card);
+  border: 1px solid var(--line-card);
+  border-radius: var(--r-md);
+  padding: 12px 13px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 130ms ease, background 130ms ease, box-shadow 130ms ease;
+}
+.task-card:hover {
+  border-color: var(--line-card-hover);
+  background: var(--bg-card-hover);
+}
+.task-card.selected {
+  border-color: var(--accent-bright);
+  background: var(--bg-card-selected);
+  box-shadow: 0 0 0 1px var(--accent-bright);
+}
+.task-card.waiting-user::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--st-wait-line);
+}
+
+.card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.card-title-btn {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ink-primary);
+  letter-spacing: -0.005em;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.card-unread {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--accent-bright);
+  flex-shrink: 0;
+  transform: translateY(-2px);
+}
+
+/* 状态标签：独立于专题，清晰易读（12px，非 11px） */
+.status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 2px 0;
+  border-radius: 99px;
+}
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  flex-shrink: 0;
+}
+.status-tag[data-status="idle"] { color: var(--st-idle-text); }
+.status-tag[data-status="idle"] .status-dot { background: var(--st-idle-dot); }
+
+.status-tag[data-status="running"] {
+  color: var(--st-run-text);
+  background: var(--st-run-bg);
+  padding: 2px 7px;
+}
+.status-tag[data-status="running"] .status-dot {
+  background: var(--st-run-dot);
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.16);
+}
+
+.status-tag[data-status="waiting_user"] {
+  color: var(--st-wait-text);
+  background: var(--st-wait-bg);
+  padding: 2px 7px;
+}
+.status-tag[data-status="waiting_user"] .status-dot { background: var(--st-wait-dot); }
+
+.status-tag[data-status="needs_confirmation"] {
+  color: var(--st-review-text);
+  background: var(--st-review-bg);
+  padding: 2px 7px;
+}
+.status-tag[data-status="needs_confirmation"] .status-dot { background: var(--st-review-dot); }
+
+.status-tag[data-status="completed"] { color: var(--st-done-text); }
+.status-tag[data-status="completed"] .status-dot { background: var(--st-done-dot); }
+
+.status-tag[data-status="failed"] {
+  color: var(--st-fail-text);
+  background: var(--st-fail-bg);
+  padding: 2px 7px;
+}
+.status-tag[data-status="failed"] .status-dot { background: var(--st-fail-dot); }
+
+.status-tag[data-status="interrupted"] { color: var(--st-pause-text); }
+.status-tag[data-status="interrupted"] .status-dot { background: var(--st-pause-dot); }
+
+/* 仅在有真实进展/阻塞/失败信息时出现的一行摘要 */
+.card-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-note.is-fail { color: var(--st-fail-text); }
+.card-note.is-wait { color: var(--st-wait-text); }
+
+/* 底部元数据与轻量图标操作（播放图标直接开始/继续，不显示臃肿文字按钮） */
+.card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+.card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
+  min-width: 0;
+}
+.card-id {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.card-git {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.card-git svg { width: 13px; height: 13px; opacity: 0.85; }
+.card-git.merged { color: var(--st-done-text); }
+.card-git.dirty { color: var(--ink-secondary); }
+.card-git.warn { color: var(--st-fail-text); }
+
+.card-ops {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.card-op {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+  transition: background 110ms ease, color 110ms ease;
+}
+.card-op svg { width: 15px; height: 15px; position: relative; z-index: 1; }
+.card-op:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+.card-op.op-accent {
+  color: var(--accent);
+}
+.card-op.op-accent:hover {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+.card-op.op-wait {
+  color: var(--st-wait-text);
+}
+.card-op.op-wait::before {
+  content: "";
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  background: var(--st-wait-bg);
+  transition: opacity 110ms ease;
+}
+.card-op.op-wait:hover { background: transparent; }
+.card-op.op-wait:hover::before { opacity: 0.8; }
+
+/* ==========================================================================
+   右侧聊天面板（桌面常驻可收起，不铺整屏灰暗遮罩；手机全屏）
+   ========================================================================== */
+.chat-pane {
+  width: 520px;
+  max-width: 46vw;
+  min-width: 420px;
+  background: var(--bg-canvas);
+  border-left: 1px solid var(--line-column);
+  box-shadow: var(--shadow-drawer);
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
+  flex-shrink: 0;
+}
+.chat-pane.closed { display: none; }
+
+.chat-head {
+  padding: 13px 18px 11px;
+  border-bottom: 1px solid var(--line-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.chat-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.chat-scope-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.scope-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.scope-badge.task {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.scope-badge.project {
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+.scope-crumb {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.chat-title {
+  margin: 3px 0 0;
+  font-size: 15.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--ink-primary);
+  letter-spacing: -0.01em;
+}
+
+.chat-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.chat-back-mobile { display: none; }
+
+.chat-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.seg-tabs {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  background: var(--bg-subtle);
+  gap: 2px;
+}
+.seg-tab {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink-muted);
+  transition: background 110ms ease, color 110ms ease;
+}
+.seg-tab.active {
+  background: var(--bg-card);
+  color: var(--ink-primary);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.chat-session-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.chat-return-link {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--accent);
+}
+.chat-return-link:hover { text-decoration: underline; }
+
+/* 聊天消息流：14.5px 可读正文，清晰留白 */
+.chat-stream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.scope-hint-banner {
+  padding: 9px 12px;
+  border-radius: var(--r-md);
+  background: var(--bg-tray);
+  border: 1px solid var(--line-hairline);
+  font-size: 13px;
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.scope-hint-banner svg { width: 15px; height: 15px; color: var(--ink-muted); }
+
+/* 用户消息：干净轻灰气泡 */
+.msg-user {
+  align-self: flex-end;
+  max-width: 86%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.msg-user-bubble {
+  background: var(--bg-user-bubble);
+  color: var(--ink-primary);
+  padding: 10px 14px;
+  border-radius: 12px 12px 4px 12px;
+  font-size: 14.5px;
+  line-height: 1.62;
+}
+.msg-meta {
+  font-size: 12px;
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* pi 回复：编辑部排版风格，直接落在白纸面上，无多余套盒 */
+.msg-assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.msg-assistant-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pi-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--ink-primary);
+  color: var(--bg-canvas);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.msg-assistant-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+.msg-prose {
+  font-size: 14.5px;
+  line-height: 1.68;
+  color: var(--ink-secondary);
+}
+.msg-prose p { margin: 0 0 10px; }
+.msg-prose p:last-child { margin-bottom: 0; }
+.msg-prose strong { color: var(--ink-primary); font-weight: 600; }
+.msg-prose code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: var(--bg-code);
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--ink-primary);
+}
+
+/* Markdown 代码块 + 复制按钮 */
+.code-block {
+  margin: 8px 0;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-hairline);
+  background: var(--bg-code);
+  overflow: hidden;
+}
+.code-block-head {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.code-copy-btn {
+  font-size: 12px;
+  color: var(--ink-muted);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.code-copy-btn:hover { background: var(--bg-subtle); color: var(--ink-primary); }
+.code-block pre {
+  margin: 0;
+  padding: 8px 11px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+}
+
+/* 实际工具依据（与 AI 口头摘要明确分开） */
+.evidence-disclosure {
+  border: 1px solid var(--line-hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-canvas);
+  overflow: hidden;
+}
+.evidence-disclosure summary {
+  list-style: none;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink-secondary);
+  background: var(--bg-tray);
+}
+.evidence-disclosure summary::-webkit-details-marker { display: none; }
+.evidence-disclosure summary .ev-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.evidence-disclosure summary .ev-badge {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+.evidence-list {
+  padding: 7px 12px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border-top: 1px solid var(--line-hairline);
+}
+.evidence-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+.evidence-row .ev-ok { color: var(--st-done-text); font-weight: 600; }
+.evidence-row .ev-fail { color: var(--st-fail-text); font-weight: 600; }
+.evidence-row .ev-kind {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-muted);
+  min-width: 72px;
+}
+
+/* 有依据的下一步：结构化成果验收条 */
+.next-step-card {
+  border: 1px solid var(--line-column);
+  border-left: 3px solid var(--accent-bright);
+  border-radius: var(--r-md);
+  background: var(--bg-canvas);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.next-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.next-step-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ink-primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.next-step-facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--bg-tray);
+  font-size: 12.5px;
+}
+.fact-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.fact-label { font-size: 12px; color: var(--ink-muted); }
+.fact-val { font-weight: 600; color: var(--ink-primary); }
+.next-step-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 待回答交互卡片（停靠在输入框上方，不覆盖用户草稿） */
+.pending-question-dock {
+  margin: 0 18px 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--st-wait-line);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pq-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pq-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--st-wait-text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pq-title svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.pq-body {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+}
+.pq-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pq-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-column);
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: border-color 110ms ease, background 110ms ease;
+}
+.pq-option:hover { background: var(--bg-subtle); }
+.pq-option.chosen {
+  border-color: var(--accent-bright);
+  background: var(--accent-soft);
+}
+.pq-option input { margin-top: 3px; accent-color: var(--accent); }
+.pq-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pq-hint { font-size: 12px; color: var(--ink-muted); }
+
+/* 失败与中断提示条（就地说明依据与下一步） */
+.turn-notice {
+  padding: 11px 13px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-column);
+  background: var(--bg-tray);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+}
+.turn-notice.is-fail {
+  border-color: rgba(220, 38, 38, 0.35);
+  background: var(--st-fail-bg);
+}
+.turn-notice-title {
+  font-weight: 650;
+  color: var(--ink-primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.turn-notice.is-fail .turn-notice-title { color: var(--st-fail-text); }
+
+/* 聊天输入框：极简克制，无无关装饰 */
+.composer-wrap {
+  padding: 10px 18px 14px;
+  border-top: 1px solid var(--line-hairline);
+  background: var(--bg-canvas);
+  flex-shrink: 0;
+}
+.composer-box {
+  border: 1px solid var(--line-input);
+  border-radius: var(--r-lg);
+  background: var(--bg-canvas);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.composer-box:focus-within {
+  border-color: var(--accent-bright);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.composer-input {
+  width: 100%;
+  min-height: 52px;
+  max-height: 160px;
+  padding: 10px 13px 4px;
+  border: none;
+  background: transparent;
+  resize: vertical;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--ink-primary);
+}
+.composer-input:focus { outline: none; }
+.composer-input::placeholder { color: var(--ink-faint); }
+.composer-preview {
+  padding: 10px 13px;
+  min-height: 68px;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+.composer-bar {
+  padding: 6px 8px 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.composer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.model-pill {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  max-width: 168px;
+  transition: background 110ms ease, color 110ms ease;
+}
+.model-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-pill:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+/* ==========================================================================
+   文件视图 & 终端视图（共用 48px 顶栏，延续清白纸面语言）
+   ========================================================================== */
+.files-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.files-toolbar {
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--line-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.files-left, .files-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.input-compact {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-input);
+  background: var(--bg-canvas);
+  font-size: 13.5px;
+  color: var(--ink-primary);
+}
+.files-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 310px;
+  overflow: hidden;
+}
+.files-list {
+  overflow-y: auto;
+  padding: 8px 24px 24px;
+}
+.file-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.file-table th {
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink-muted);
+  border-bottom: 1px solid var(--line-column);
+}
+.file-table td {
+  padding: 10px 10px;
+  font-size: 13.5px;
+  border-bottom: 1px solid var(--line-hairline);
+  color: var(--ink-primary);
+}
+.file-row { cursor: pointer; transition: background 100ms ease; }
+.file-row:hover { background: var(--bg-tray); }
+.file-row.selected { background: var(--accent-soft); }
+.file-name-cell { display: flex; align-items: center; gap: 9px; font-weight: 500; }
+.file-name-cell svg { width: 16px; height: 16px; color: var(--ink-muted); flex-shrink: 0; }
+.file-inspector {
+  border-left: 1px solid var(--line-hairline);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  background: var(--bg-canvas);
+}
+.file-thumb {
+  height: 132px;
+  border-radius: var(--r-md);
+  background: var(--bg-tray);
+  border: 1px solid var(--line-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+  font-size: 12.5px;
+}
+.kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kv-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line-hairline);
+}
+.kv-row span:first-child { color: var(--ink-muted); }
+
+/* 终端视图（石板暗底，简洁 Shell 标签，不画多余命令框） */
+.terminal-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 24px 20px;
+  gap: 10px;
+  background: var(--bg-canvas);
+}
+.terminal-shell-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.terminal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.term-tab {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+}
+.term-tab.active {
+  color: var(--ink-primary);
+  background: var(--bg-tray);
+  border-color: var(--line-column);
+}
+.term-surface {
+  flex: 1;
+  min-height: 0;
+  border-radius: var(--r-lg);
+  background: #111821;
+  color: #dbe4ef;
+  padding: 18px 20px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-y: auto;
+  border: 1px solid #1e2a38;
+}
+.term-prompt { color: #2dd4bf; }
+.term-dim { color: #7e92aa; }
+.term-ok { color: #4ade80; }
+.term-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  background: #2dd4bf;
+  vertical-align: -2px;
+  margin-left: 3px;
+}
+
+/* ==========================================================================
+   独立评审展示页：组件规范 / 表单总览 / 登录与空态（绝不干扰主工作台）
+   ========================================================================== */
+.showcase-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 28px 36px 64px;
+  background: var(--bg-canvas);
+}
+.showcase-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+.showcase-header {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line-hairline);
+}
+.showcase-eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+.showcase-header h1 {
+  margin: 4px 0 6px;
+  font-size: 20px;
+  font-weight: 650;
+  color: var(--ink-primary);
+  letter-spacing: -0.02em;
+}
+.showcase-header p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.spec-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.spec-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.spec-section-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ink-primary);
+}
+.spec-section-head span {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.spec-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.spec-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.spec-specimen {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.spec-caption {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+.spec-tray-demo {
+  padding: 8px;
+  border-radius: var(--r-lg);
+  background: var(--bg-tray);
+}
+
+.token-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-hairline);
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+.swatch-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+}
+
+/* 登录页与边界状态 */
+.state-switcher {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--r-md);
+  background: var(--bg-tray);
+  align-self: flex-start;
+}
+.state-tab {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink-muted);
+}
+.state-tab.active {
+  background: var(--bg-card);
+  color: var(--ink-primary);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.login-stage {
+  min-height: 460px;
+  border: 1px solid var(--line-hairline);
+  border-radius: var(--r-xl);
+  background: var(--bg-canvas);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 20px;
+}
+.login-box {
+  width: 100%;
+  max-width: 348px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.login-box h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.login-box p {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--ink-muted);
+}
+
+/* ==========================================================================
+   弹窗 / 表单
+   ========================================================================== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--bg-scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 90;
+}
+.modal-card {
+  width: 100%;
+  max-width: 500px;
+  max-height: 88vh;
+  overflow-y: auto;
+  background: var(--bg-card);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+}
+.modal-head {
+  padding: 16px 20px 13px;
+  border-bottom: 1px solid var(--line-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.modal-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--ink-primary);
+}
+.modal-body {
+  padding: 16px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.modal-foot {
+  padding: 13px 20px;
+  border-top: 1px solid var(--line-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.modal-foot.between { justify-content: space-between; }
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.field label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+.field input[type="text"],
+.field input[type="password"],
+.field select,
+.field textarea {
+  width: 100%;
+  border: 1px solid var(--line-input);
+  border-radius: var(--r-sm);
+  background: var(--bg-canvas);
+  padding: 8px 11px;
+  font-size: 14px;
+  color: var(--ink-primary);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.field input:focus, .field select:focus, .field textarea:focus {
+  outline: none;
+  border-color: var(--accent-bright);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.field textarea { min-height: 112px; resize: vertical; line-height: 1.55; }
+.field-help {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  line-height: 1.5;
+}
+
+.input-with-btn {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--line-input);
+  border-radius: var(--r-sm);
+  background: var(--bg-canvas);
+  overflow: hidden;
+}
+.input-with-btn:focus-within {
+  border-color: var(--accent-bright);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.input-with-btn input {
+  flex: 1;
+  border: none !important;
+  box-shadow: none !important;
+}
+.input-with-btn button {
+  padding: 0 11px;
+  color: var(--ink-muted);
+  border-left: 1px solid var(--line-hairline);
+}
+.input-with-btn button:hover { background: var(--bg-subtle); color: var(--ink-primary); }
+
+.merge-summary-box {
+  border: 1px solid var(--line-hairline);
+  border-radius: var(--r-md);
+  background: var(--bg-tray);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.merge-branch-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--ink-primary);
+  flex-wrap: wrap;
+}
+.merge-file-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+.merge-file-list li {
+  display: flex;
+  gap: 8px;
+}
+.merge-file-list .m-flag {
+  color: var(--accent);
+  font-weight: 600;
+  width: 14px;
+}
+.callout {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  line-height: 1.5;
+  background: var(--bg-tray);
+  color: var(--ink-secondary);
+  border: 1px solid var(--line-hairline);
+}
+.callout.warn {
+  background: var(--st-wait-bg);
+  color: var(--st-wait-text);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.callout.error {
+  background: var(--st-fail-bg);
+  color: var(--st-fail-text);
+  border-color: rgba(220, 38, 38, 0.32);
+}
+
+/* ==========================================================================
+   独立可关闭评审手柄（左下角轻量浮标，?clean=1 或收起后完全不占首屏）
+   ========================================================================== */
+.review-dock {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.review-dock.is-hidden { display: none; }
+.review-pill {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 99px;
+  background: var(--bg-card);
+  color: var(--ink-secondary);
+  box-shadow: var(--shadow-popover);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+.review-pill:hover { color: var(--ink-primary); }
+.review-pill .r-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--accent-bright);
+}
+.review-sheet {
+  width: 248px;
+  background: var(--bg-card);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-popover);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.review-sheet-title {
+  padding: 4px 8px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.review-nav-btn {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+.review-nav-btn:hover { background: var(--bg-subtle); color: var(--ink-primary); }
+.review-nav-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* 轻量 Toast 反馈 */
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 18px;
+  padding: 9px 14px;
+  border-radius: var(--r-md);
+  background: var(--ink-primary);
+  color: var(--bg-canvas);
+  font-size: 13px;
+  font-weight: 500;
+  z-index: 150;
+  box-shadow: var(--shadow-popover);
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+
+/* ==========================================================================
+   窄屏与手机端适配（360px / 390px 单列，44px 触达但不画大块）
+   ========================================================================== */
+@media (max-width: 760px) {
+  .topbar {
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .brand-name, .topbar-slash, .view-nav, .topbar-chat-label, .topbar-sep {
+    display: none;
+  }
+  .project-trigger {
+    max-width: 170px;
+    height: 44px;
+    padding: 0 6px;
+  }
+  .topbar-chat-btn {
+    border: none;
+    background: transparent;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .topbar-right { gap: 0; }
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* 手机端精简二级视图线导航 */
+  .mobile-view-tabs {
+    display: flex;
+    align-items: stretch;
+    height: 40px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line-hairline);
+    background: var(--bg-topbar);
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .mobile-view-tabs .view-tab {
+    height: 40px;
+    padding: 0 10px;
+  }
+
+  /* 桌面看板顶条收起，改为紧凑专题头 */
+  .board-strip { display: none; }
+
+  .mobile-topic-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 14px 4px;
+    flex-shrink: 0;
+  }
+  .mobile-topic-select-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .mobile-topic-trigger {
+    min-height: 44px;
+    padding: 0 8px 0 2px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 15px;
+    font-weight: 650;
+    color: var(--ink-primary);
+    max-width: 220px;
+  }
+  .mobile-topic-trigger .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mobile-topic-count {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    background: var(--bg-subtle);
+    padding: 1px 7px;
+    border-radius: 99px;
+  }
+  .mobile-add-task-btn {
+    min-height: 44px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .board-scroll {
+    padding: 6px 12px 28px;
+  }
+  .board-columns {
+    grid-template-columns: 1fr !important;
+    gap: 0;
+  }
+  .topic-col.mobile-hidden { display: none; }
+  .topic-head { display: none; }
+  .topic-tray { margin-top: 2px; padding: 6px; gap: 7px; }
+
+  .task-card { padding: 13px 13px 9px; }
+  .card-op {
+    width: 44px;
+    height: 44px;
+  }
+  .card-ops { margin-right: -10px; gap: 0; }
+
+  /* 手机全屏聊天 */
+  .chat-pane {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    border-left: none;
+    z-index: 60;
+  }
+  .chat-back-mobile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin-left: -12px;
+    color: var(--ink-primary);
+  }
+  #closeChatBtn { display: none; }
+  .chat-head { padding: 10px 14px; }
+  .chat-stream { padding: 14px 14px 16px; }
+  .composer-wrap { padding: 8px 12px 12px; }
+  .composer-tools .icon-btn { width: 38px; height: 38px; }
+  .model-pill { max-width: 132px; font-size: 12px; padding: 0 6px; }
+  .pending-question-dock { margin: 0 12px 8px; }
+  .next-step-facts { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+
+  /* 文件与评审页窄屏 */
+  .files-toolbar { padding: 10px 14px; }
+  .files-split { grid-template-columns: 1fr; }
+  .file-inspector { border-left: none; border-top: 1px solid var(--line-hairline); }
+  .showcase-page { padding: 18px 14px 56px; }
+  .spec-grid-3, .spec-grid-2 { grid-template-columns: 1fr; }
+  .review-dock { left: 10px; bottom: 10px; }
+}
+</style>
+</head>
+<body>
+<div class="app-shell" id="appShell">
+
+  <!-- 单层 48px 产品顶栏（绝无双顶栏） -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="brand" id="brandBtn" aria-label="开悟首页">
+        <span class="brand-mark" aria-hidden="true">
+          <!-- 精致几何开悟徽标：墨色架构 + 一点青绿棱光 -->
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="2" width="20" height="20" rx="5.5" fill="currentColor" opacity="0.94"/>
+            <path d="M8 7.2v9.6M15.8 7.5L10.6 12l5.2 4.5" stroke="var(--bg-canvas)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="16.4" cy="7.4" r="1.9" fill="#14B8A6"/>
+          </svg>
+        </span>
+        <span class="brand-name">开悟</span>
+      </button>
+
+      <span class="topbar-slash" aria-hidden="true">/</span>
+
+      <div class="project-trigger-wrap">
+        <button type="button" class="project-trigger" id="projectBtn" aria-haspopup="menu" aria-expanded="false">
+          <span class="name" id="projectNameLabel">北辰工作台</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="popover-menu hidden" id="projectMenu" role="menu">
+          <div class="popover-label">切换项目</div>
+          <button type="button" class="popover-item" data-switch-project="北辰工作台">
+            <span class="item-left"><strong>北辰工作台</strong></span>
+            <span class="item-sub mono">main</span>
+          </button>
+          <button type="button" class="popover-item" data-switch-project="星图同步引擎">
+            <span class="item-left">星图同步引擎</span>
+            <span class="item-sub mono">main</span>
+          </button>
+          <div class="popover-divider"></div>
+          <button type="button" class="popover-item" data-open-modal="add-project">
+            <span class="item-left">＋ 添加项目目录…</span>
+          </button>
+          <button type="button" class="popover-item" data-open-modal="git-settings">
+            <span class="item-left">项目 Git 与主分支设置</span>
+          </button>
+        </div>
+      </div>
+
+      <nav class="view-nav" aria-label="主视图">
+        <button type="button" class="view-tab active" data-view="board">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>
+          看板
+        </button>
+        <button type="button" class="view-tab" data-view="files">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          文件
+        </button>
+        <button type="button" class="view-tab" data-view="terminal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 10 3 2.5L7 15M12.5 15H17"/></svg>
+          终端
+        </button>
+      </nav>
+    </div>
+
+    <div class="topbar-right">
+      <button type="button" class="topbar-chat-btn" id="projectChatBtn" title="打开项目对话（整个项目范围）">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span class="topbar-chat-label">项目对话</span>
+        <span class="topbar-chat-dot" aria-hidden="true"></span>
+      </button>
+      <span class="topbar-sep" aria-hidden="true"></span>
+      <button type="button" class="icon-btn" data-open-modal="settings" title="模型与 pi 连接设置" aria-label="模型与连接设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="themeToggleBtn" title="切换浅色 / 石板深色" aria-label="切换主题">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+      <div class="project-trigger-wrap">
+        <button type="button" class="icon-btn" id="moreMenuBtn" title="更多操作" aria-label="更多操作">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/></svg>
+        </button>
+        <div class="popover-menu align-right hidden" id="moreMenu" role="menu">
+          <button type="button" class="popover-item" data-open-modal="settings">模型与 pi 连接</button>
+          <button type="button" class="popover-item" data-open-modal="add-project">添加项目目录</button>
+          <button type="button" class="popover-item" data-open-modal="git-settings">Git 默认主分支设置</button>
+          <div class="popover-divider"></div>
+          <button type="button" class="popover-item" data-view="states">查看登录与边界态</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 手机端二级视图下划线导航 -->
+  <nav class="mobile-view-tabs" aria-label="移动端视图切换">
+    <button type="button" class="view-tab active" data-view="board">看板</button>
+    <button type="button" class="view-tab" data-view="files">文件</button>
+    <button type="button" class="view-tab" data-view="terminal">终端</button>
+  </nav>
+
+  <!-- 工作区主体 -->
+  <div class="workspace-body" id="workspaceBody">
+
+    <!-- 左侧主视图区 -->
+    <main class="main-pane" id="mainPane">
+
+      <!-- 1. 功能专题看板视图 -->
+      <section id="view-board" class="main-pane">
+        <!-- 桌面轻量上下文条 -->
+        <div class="board-strip">
+          <div class="board-strip-meta">
+            <h1 class="board-heading">功能专题</h1>
+            <span class="board-counts tabular" id="boardCounts">4 个专题 · 9 个任务</span>
+            <span class="branch-chip" title="已冻结的默认主分支">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7M18 8.5c0 4-12 2.5-12 7"/></svg>
+              main
+            </span>
+            <button type="button" class="waiting-pill" id="jumpWaitingBtn" title="点击定位待回答任务">
+              <span class="dot"></span>
+              1 项待回答
+            </button>
+          </div>
+          <div class="board-strip-actions">
+            <button type="button" class="btn btn-ghost" data-open-modal="add-topic">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              专题
+            </button>
+            <button type="button" class="btn btn-primary" data-open-modal="create-task">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              新建任务
+            </button>
+          </div>
+        </div>
+
+        <!-- 手机端单列专题头（44px 触达，无笨重色块） -->
+        <div class="mobile-topic-bar">
+          <div class="mobile-topic-select-wrap">
+            <button type="button" class="mobile-topic-trigger" id="mobileTopicBtn" aria-haspopup="menu" aria-expanded="false">
+              <span class="name" id="mobileTopicName">工作台体验</span>
+              <span class="mobile-topic-count tabular" id="mobileTopicCount">3</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="popover-menu hidden" id="mobileTopicMenu" role="menu"></div>
+          </div>
+          <button type="button" class="mobile-add-task-btn" data-open-modal="create-task">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            任务
+          </button>
+        </div>
+
+        <!-- 看板列容器 -->
+        <div class="board-scroll">
+          <div class="board-columns" id="boardColumns"></div>
+        </div>
+      </section>
+
+      <!-- 2. 文件视图 -->
+      <section id="view-files" class="files-view hidden">
+        <div class="files-toolbar">
+          <div class="files-left">
+            <select class="input-compact" aria-label="工作区选择">
+              <option>KW-032 工作区（task/kw-032）</option>
+              <option>项目主目录（main）</option>
+              <option>KW-031 工作区（task/kw-031）</option>
+            </select>
+            <span class="scope-crumb mono">/ 交付物</span>
+          </div>
+          <div class="files-right">
+            <input type="text" class="input-compact" id="fileFilterInput" placeholder="筛选文件名…" style="width: 180px;" />
+            <button type="button" class="btn btn-outline" data-toast="静态演示：上传仅示意，不写入本地目录">上传</button>
+            <button type="button" class="btn btn-outline" data-toast="静态演示：新建目录仅示意">＋ 文件夹</button>
+          </div>
+        </div>
+        <div class="files-split">
+          <div class="files-list">
+            <table class="file-table">
+              <thead>
+                <tr>
+                  <th>名称</th>
+                  <th style="width: 96px;">大小</th>
+                  <th style="width: 112px;">修改时间</th>
+                </tr>
+              </thead>
+              <tbody id="fileTableBody"></tbody>
+            </table>
+          </div>
+          <aside class="file-inspector" id="fileInspector">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <strong id="inspFileName" style="font-size:14.5px;">workbench-light.png</strong>
+              <span class="scope-crumb">附件详情</span>
+            </div>
+            <div class="file-thumb">图片预览占位（非源码 / Diff 编辑器）</div>
+            <div class="kv-list">
+              <div class="kv-row"><span>路径</span><span class="mono" id="inspFilePath">./交付物/workbench-light.png</span></div>
+              <div class="kv-row"><span>大小</span><span class="tabular" id="inspFileSize">162 KB</span></div>
+              <div class="kv-row"><span>修改</span><span class="tabular" id="inspFileTime">今天 10:20</span></div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-outline" style="flex:1;" data-toast="静态演示：未连接服务器下载接口">下载</button>
+              <button type="button" class="btn btn-primary" style="flex:1;" id="attachFileBtn">添加到聊天</button>
+            </div>
+            <p class="field-help" style="margin:0;">添加到聊天只作为附件附带，不会自动发送消息。</p>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 3. 终端视图 -->
+      <section id="view-terminal" class="terminal-view hidden">
+        <div class="terminal-shell-bar">
+          <div class="terminal-tabs">
+            <button type="button" class="term-tab active" data-term="worktree">zsh · task/kw-032</button>
+            <button type="button" class="term-tab" data-term="verify">go test · 验证会话</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="scope-crumb">无额外底部命令框 · 直接交互终端</span>
+            <button type="button" class="btn btn-outline" data-open-modal="stop-turn">结束终端</button>
+          </div>
+        </div>
+        <div class="term-surface" id="termSurface"></div>
+      </section>
+
+      <!-- 4. 组件与状态规范（评审独立章节，不污染主工作台） -->
+      <section id="view-components" class="showcase-page hidden">
+        <div class="showcase-inner">
+          <div class="showcase-header">
+            <span class="showcase-eyebrow">V3 Design System · Component Anatomy</span>
+            <h1>清白纸面、墨色层级与精准青绿</h1>
+            <p>拿掉满高灰绿列框、卡片多层套盒与顶部双导航。所有正文保持 13–15px，元数据 12px，手机保持 44px 隐形触控区。</p>
+          </div>
+
+          <div class="spec-section">
+            <div class="spec-section-head">
+              <h2>色彩与表面层次</h2>
+              <span>白纸画布 + 统一暖灰任务托底 + 高对比墨字 + 单一青绿主强调</span>
+            </div>
+            <div class="token-row">
+              <div class="swatch"><span class="swatch-dot" style="background:var(--bg-canvas)"></span>工作区白纸 #FFFFFF</div>
+              <div class="swatch"><span class="swatch-dot" style="background:var(--bg-tray)"></span>任务区暖灰 #F7F7F5</div>
+              <div class="swatch"><span class="swatch-dot" style="background:var(--ink-primary)"></span>主墨色 #0F172A</div>
+              <div class="swatch"><span class="swatch-dot" style="background:var(--ink-muted)"></span>次墨色 #64748B</div>
+              <div class="swatch"><span class="swatch-dot" style="background:var(--accent)"></span>精准青绿 #0F766E</div>
+              <div class="swatch"><span class="swatch-dot" style="background:var(--st-run-dot)"></span>执行中 #0284C7</div>
+              <div class="swatch"><span class="swatch-dot" style="background:var(--st-wait-dot)"></span>待回答 #D97706</div>
+              <div class="swatch"><span class="swatch-dot" style="background:var(--st-fail-dot)"></span>失败 #DC2626</div>
+            </div>
+          </div>
+
+          <div class="spec-section">
+            <div class="spec-section-head">
+              <h2>任务卡片 · 七种状态与轮廓反馈</h2>
+              <span>标题 14px / 600 居主位；默认仅细淡边，悬停与选中才强调轮廓</span>
+            </div>
+            <div class="spec-grid-3" id="componentCardsGrid"></div>
+          </div>
+
+          <div class="spec-section">
+            <div class="spec-section-head">
+              <h2>专题列形态 · 空列与有任务列</h2>
+              <span>列头落在白纸上，细线分界；任务托底随内容自适应高度</span>
+            </div>
+            <div class="spec-grid-2">
+              <div class="topic-col">
+                <div class="topic-head">
+                  <div class="topic-title-group">
+                    <h3 class="topic-title">产品调研</h3>
+                    <span class="topic-count">0</span>
+                  </div>
+                  <div class="topic-actions">
+                    <button type="button" class="icon-btn" aria-label="添加任务"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+                  </div>
+                </div>
+                <div class="topic-tray">
+                  <div class="topic-empty">
+                    当前专题暂无任务<br />
+                    <button type="button" data-open-modal="create-task">＋ 创建第一张卡片</button>
+                  </div>
+                </div>
+              </div>
+              <div class="topic-col">
+                <div class="topic-head">
+                  <div class="topic-title-group">
+                    <h3 class="topic-title">工作台体验</h3>
+                    <span class="topic-count">2</span>
+                  </div>
+                  <div class="topic-actions">
+                    <button type="button" class="icon-btn" aria-label="添加任务"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+                  </div>
+                </div>
+                <div class="topic-tray">
+                  <article class="task-card selected">
+                    <div class="card-top">
+                      <span class="card-title-btn">收紧任务卡片的操作区（选中态）</span>
+                      <span class="status-tag" data-status="needs_confirmation"><span class="status-dot"></span>待验收</span>
+                    </div>
+                    <div class="card-foot">
+                      <div class="card-meta"><span class="card-id">KW-032</span><span class="card-git dirty">未合并</span></div>
+                      <div class="card-ops"><span class="card-op op-accent">↳</span></div>
+                    </div>
+                  </article>
+                  <article class="task-card" style="border-color: var(--line-card-hover);">
+                    <div class="card-top">
+                      <span class="card-title-btn">精简登录页的令牌提示（悬停态）</span>
+                      <span class="status-tag" data-status="idle"><span class="status-dot"></span>未开始</span>
+                    </div>
+                    <div class="card-foot">
+                      <div class="card-meta"><span class="card-id">KW-039</span></div>
+                      <div class="card-ops"><span class="card-op op-accent">▶</span></div>
+                    </div>
+                  </article>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="spec-section">
+            <div class="spec-section-head">
+              <h2>核心表单与审核弹层入口</h2>
+              <span>点击直接预览完整交互表单</span>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;">
+              <button type="button" class="btn btn-outline" data-open-modal="create-task">创建任务卡片</button>
+              <button type="button" class="btn btn-outline" data-open-modal="merge-ready">合并审核（正常可合并）</button>
+              <button type="button" class="btn btn-outline" data-open-modal="merge-blocked">合并审核（冲突受阻）</button>
+              <button type="button" class="btn btn-outline" data-open-modal="settings">模型与 pi 连接设置</button>
+              <button type="button" class="btn btn-outline" data-open-modal="add-project">添加项目目录</button>
+              <button type="button" class="btn btn-outline" data-open-modal="complete-task">确认任务完成</button>
+              <button type="button" class="btn btn-outline" data-open-modal="stop-turn">停止当前执行</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. 登录与边界状态 -->
+      <section id="view-states" class="showcase-page hidden">
+        <div class="showcase-inner">
+          <div class="showcase-header">
+            <span class="showcase-eyebrow">Boundary & Auth States</span>
+            <h1>登录、空态与未知送达核查</h1>
+            <p>所有边界态延续清白纸面与克制文案，不抢占主看板空间，也不引导盲目重发。</p>
+          </div>
+          <div class="state-switcher" role="tablist">
+            <button type="button" class="state-tab active" data-state-tab="login">登录页</button>
+            <button type="button" class="state-tab" data-state-tab="no-project">无项目空态</button>
+            <button type="button" class="state-tab" data-state-tab="uncertain">送达未知核查</button>
+          </div>
+
+          <div id="state-login" class="login-stage">
+            <div class="login-box">
+              <div class="brand" style="font-size:16px;">
+                <span class="brand-mark">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <rect x="2" y="2" width="20" height="20" rx="5.5" fill="currentColor"/>
+                    <path d="M8 7.2v9.6M15.8 7.5L10.6 12l5.2 4.5" stroke="var(--bg-canvas)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="16.4" cy="7.4" r="1.9" fill="#14B8A6"/>
+                  </svg>
+                </span>
+                <span>开悟</span>
+              </div>
+              <div>
+                <h2>进入个人开发工作台</h2>
+                <p>输入服务器配置的访问令牌以连接本机 Go 服务。</p>
+              </div>
+              <div class="field">
+                <label for="loginTokenInput">访问令牌</label>
+                <div class="input-with-btn">
+                  <input id="loginTokenInput" type="password" value="demo-local-token-only" aria-label="访问令牌" />
+                  <button type="button" id="toggleTokenVis" aria-label="显示或隐藏令牌">显示</button>
+                </div>
+                <span class="field-help">登录凭证通过服务端散列保留 30 天；主动退出或更换令牌后失效。</span>
+              </div>
+              <button type="button" class="btn btn-primary" style="height:38px;font-size:14px;" data-view="board">进入工作台</button>
+            </div>
+          </div>
+
+          <div id="state-no-project" class="login-stage hidden">
+            <div class="login-box" style="text-align:center;align-items:center;">
+              <div style="width:44px;height:44px;border-radius:12px;background:var(--bg-tray);border:1px solid var(--line-column);display:flex;align-items:center;justify-content:center;color:var(--ink-muted);">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              </div>
+              <div>
+                <h2>还没有项目</h2>
+                <p>填写服务器上的项目目录即可开始；目录不存在会自动创建并初始化 Git，不自动克隆或推送。</p>
+              </div>
+              <button type="button" class="btn btn-primary" data-open-modal="add-project">＋ 添加第一个项目</button>
+            </div>
+          </div>
+
+          <div id="state-uncertain" class="login-stage hidden">
+            <div style="max-width:520px;width:100%;display:flex;flex-direction:column;gap:14px;">
+              <div class="turn-notice is-fail">
+                <div class="turn-notice-title">上次消息送达状态未知 · 先核查权威回执</div>
+                <div style="color:var(--ink-secondary);line-height:1.55;">
+                  网络短时中断，尚无法确认指令是否已被 <code class="mono">pi</code> 会话接收。在查询服务端最新快照前，已阻止重复发送，避免同一指令在 worktree 中执行两次。
+                </div>
+                <div style="display:flex;gap:8px;margin-top:4px;">
+                  <button type="button" class="btn btn-primary" data-toast="静态演示：已核查回执，服务端未收到重复写入">核查最新回执</button>
+                  <button type="button" class="btn btn-outline" data-view="board">返回看板</button>
+                </div>
+              </div>
+              <p class="field-help" style="margin:0;">历史已确认的结果和文件修改记录独立保留，不受连接中断影响。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- 右侧聊天面板（任务对话 / 项目对话边界清晰） -->
+    <aside class="chat-pane closed" id="chatPane" aria-label="项目与任务对话">
+      <header class="chat-head">
+        <div class="chat-head-row">
+          <div style="display:flex;align-items:flex-start;gap:4px;min-width:0;flex:1;">
+            <button type="button" class="chat-back-mobile" id="chatBackMobile" aria-label="返回看板">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <div style="min-width:0;flex:1;">
+              <div class="chat-scope-bar" id="chatScopeBar"></div>
+              <h2 class="chat-title" id="chatTitle">收紧任务卡片的操作区</h2>
+            </div>
+          </div>
+          <div class="chat-head-actions" id="chatHeadActions"></div>
+        </div>
+        <div class="chat-subbar">
+          <div class="seg-tabs" role="tablist" aria-label="聊天筛选">
+            <button type="button" class="seg-tab active" data-chat-filter="all">全部</button>
+            <button type="button" class="seg-tab" data-chat-filter="questions">只看我的问题</button>
+          </div>
+          <div class="chat-session-meta" id="chatSessionMeta"></div>
+        </div>
+      </header>
+
+      <div class="chat-stream" id="chatStream"></div>
+
+      <!-- 待回答停靠区（仅当任务存在待答交互时显示，绝不覆盖输入框草稿） -->
+      <div class="pending-question-dock hidden" id="pendingQuestionDock"></div>
+
+      <!-- 极简输入框 -->
+      <div class="composer-wrap">
+        <div class="composer-box">
+          <textarea class="composer-input" id="composerInput" placeholder="输入需求或补充说明…（Enter 发送，Shift+Enter 换行）"></textarea>
+          <div class="composer-preview hidden" id="composerPreview"></div>
+          <div class="composer-bar">
+            <div class="composer-tools">
+              <button type="button" class="icon-btn" title="添加附件" aria-label="添加附件" data-toast="静态演示：可从文件视图或本地选取附件">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              </button>
+              <button type="button" class="icon-btn" title="粘贴截图" aria-label="粘贴截图" data-toast="静态演示：支持剪贴板粘贴截图">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+              </button>
+              <button type="button" class="icon-btn" id="togglePreviewBtn" title="切换 Markdown 预览" aria-label="切换预览">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+            <div class="composer-right">
+              <button type="button" class="model-pill" data-open-modal="settings" title="查看或切换当前模型（仅新轮次生效）">
+                <span class="mono" id="composerModelLabel">pi · Claude Sonnet</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <button type="button" class="btn btn-primary" id="sendMsgBtn" style="height:30px;padding:0 12px;">发送</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+  </div>
+</div>
+
+<!-- 弹窗容器 -->
+<div class="modal-backdrop hidden" id="modalBackdrop" role="dialog" aria-modal="true">
+  <div class="modal-card" id="modalCard"></div>
+</div>
+
+<!-- 独立可关闭评审手柄（左下角极简浮标，不影响产品首屏，?clean=1 可隐藏） -->
+<div class="review-dock" id="reviewDock">
+  <div class="review-sheet hidden" id="reviewSheet">
+    <div class="review-sheet-title">
+      <span>设计稿 V3 · 评审切场</span>
+      <button type="button" id="hideReviewDockBtn" style="font-size:12px;color:var(--ink-muted);">隐藏</button>
+    </div>
+    <button type="button" class="review-nav-btn active" data-review-nav="board"><span>工作台总览</span><span class="scope-crumb">主画面</span></button>
+    <button type="button" class="review-nav-btn" data-review-nav="chat-review"><span>聊天 · 成果验收</span><span class="scope-crumb">KW-032</span></button>
+    <button type="button" class="review-nav-btn" data-review-nav="chat-waiting"><span>聊天 · 待回答交互</span><span class="scope-crumb">KW-034</span></button>
+    <button type="button" class="review-nav-btn" data-review-nav="components"><span>组件与七态规范</span><span class="scope-crumb">标本</span></button>
+    <button type="button" class="review-nav-btn" data-review-nav="files"><span>文件管理视图</span><span class="scope-crumb">附件</span></button>
+    <button type="button" class="review-nav-btn" data-review-nav="terminal"><span>终端会话视图</span><span class="scope-crumb">Shell</span></button>
+    <button type="button" class="review-nav-btn" data-review-nav="states"><span>登录与边界空态</span><span class="scope-crumb">状态</span></button>
+    <div class="popover-divider"></div>
+    <button type="button" class="review-nav-btn" data-open-modal="merge-ready"><span>表单 · 合并到主分支</span><span class="scope-crumb">弹层</span></button>
+    <button type="button" class="review-nav-btn" data-open-modal="create-task"><span>表单 · 创建任务</span><span class="scope-crumb">弹层</span></button>
+    <button type="button" class="review-nav-btn" data-open-modal="settings"><span>表单 · 模型与连接</span><span class="scope-crumb">弹层</span></button>
+  </div>
+  <button type="button" class="review-pill" id="reviewPillBtn" aria-expanded="false">
+    <span class="r-dot"></span>
+    <span>设计稿 V3 · 评审切场</span>
+  </button>
+</div>
+
+<div class="toast" id="toastEl" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  /* ========================================================================
+     合成业务数据（不联网、不发 API，完整映射开悟真实产品模型）
+     ======================================================================== */
+  const TOPICS = [
+    { id: 't-model', name: '项目模型', protected: false },
+    { id: 't-ux', name: '工作台体验', protected: false },
+    { id: 't-delivery', name: '交付与验证', protected: false },
+    { id: 't-other', name: '其他', protected: true }
+  ];
+
+  const STATUS_META = {
+    idle: { label: '未开始' },
+    running: { label: '执行中' },
+    waiting_user: { label: '待回答' },
+    needs_confirmation: { label: '待验收' },
+    completed: { label: '已完成' },
+    failed: { label: '执行失败' },
+    interrupted: { label: '已中断' }
+  };
+
+  const TASKS = [
+    {
+      id: 'kw-024', num: 'KW-024', topicId: 't-model',
+      title: '保存项目目录与默认主分支',
+      status: 'completed', git: { state: 'merged', label: '已合并' },
+      note: '', branch: 'task/kw-024', model: 'pi · Claude Sonnet'
+    },
+    {
+      id: 'kw-031', num: 'KW-031', topicId: 't-model',
+      title: '记住每个任务的模型配置',
+      status: 'running', git: { state: 'dirty', label: '待提交' },
+      note: '正在运行单测验证 · 2 个子 Agent', branch: 'task/kw-031', model: 'pi · Claude Sonnet'
+    },
+    {
+      id: 'kw-036', num: 'KW-036', topicId: 't-model',
+      title: '还原上次打开的工作区',
+      status: 'idle', git: null,
+      note: '', branch: '', model: '未启动（沿用默认）'
+    },
+    {
+      id: 'kw-032', num: 'KW-032', topicId: 't-ux',
+      title: '收紧任务卡片的操作区',
+      status: 'needs_confirmation', git: { state: 'dirty', label: '未合并' },
+      note: '', unread: true, branch: 'task/kw-032', model: 'pi · Claude Sonnet'
+    },
+    {
+      id: 'kw-034', num: 'KW-034', topicId: 't-ux',
+      title: '手机专题切换只保留一个入口',
+      status: 'waiting_user', git: { state: 'dirty', label: '待提交' },
+      note: '1 个问题待你回答', unread: true, branch: 'task/kw-034', model: 'pi · Claude Sonnet'
+    },
+    {
+      id: 'kw-039', num: 'KW-039', topicId: 't-ux',
+      title: '精简登录页的令牌提示',
+      status: 'idle', git: null,
+      note: '', branch: '', model: '未启动（沿用默认）'
+    },
+    {
+      id: 'kw-027', num: 'KW-027', topicId: 't-delivery',
+      title: '记录主分支合并后的构建证据',
+      status: 'failed', git: { state: 'warn', label: '需核查' },
+      note: '验证命令返回非零 · 已保留上次记录', branch: 'task/kw-027', model: 'pi · Claude Sonnet'
+    },
+    {
+      id: 'kw-033', num: 'KW-033', topicId: 't-delivery',
+      title: '补齐交付设置的窄屏布局',
+      status: 'interrupted', git: { state: 'dirty', label: '未合并' },
+      note: '连接中断 · 发新消息或点继续自动接回', branch: 'task/kw-033', model: 'pi · Claude Sonnet'
+    },
+    {
+      id: 'kw-040', num: 'KW-040', topicId: 't-other',
+      title: '整理首次使用说明',
+      status: 'idle', git: null,
+      note: '', branch: '', model: '未启动（沿用默认）'
+    }
+  ];
+
+  const FILES = [
+    { name: 'screenshots', type: 'dir', size: '目录', time: '今天 10:21', path: './交付物/screenshots' },
+    { name: 'workbench-light.png', type: 'img', size: '162 KB', time: '今天 10:20', path: './交付物/workbench-light.png' },
+    { name: 'workbench-dark.png', type: 'img', size: '148 KB', time: '今天 10:20', path: './交付物/workbench-dark.png' },
+    { name: 'review-notes.md', type: 'doc', size: '4.2 KB', time: '今天 10:16', path: './交付物/review-notes.md' }
+  ];
+
+  const DRAFTS = {
+    project: '',
+    'kw-034': '保留一个顶部专题选择器，同时把删除专题收进菜单。'
+  };
+
+  /* 状态 */
+  const state = {
+    view: 'board',         // board | files | terminal | components | states
+    chatOpen: false,
+    chatScope: 'project',  // 'project' | task.id
+    chatFilter: 'all',
+    mobileTopic: 't-ux',
+    selectedFile: 'workbench-light.png',
+    termTab: 'worktree',
+    previewDraft: false,
+    answeredKw034: false,
+    confirmedKw032: false,
+    selectedAnswerOption: 'opt1'
+  };
+
+  /* SVG 图标库（统一 1.75px 描边，单一家族，显式 16px 尺寸防溢出） */
+  const ICONS = {
+    play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+    merge: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7M6 8.5c0 4.5 12 3 12 7"/></svg>',
+    checkDoc: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 6-6"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg>',
+    stop: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+    question: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 8v3M12 14h.01"/></svg>',
+    resume: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+    more: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="18" cy="12" r="1" fill="currentColor"/></svg>',
+    plus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    close: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    git: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.3"/><circle cx="18" cy="6" r="2.3"/><circle cx="6" cy="18" r="2.3"/><path d="M6 8.3v7.4M18 8.3c0 3.6-12 2.4-12 7.4"/></svg>',
+    folder: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+    file: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>'
+  };
+
+  /* 工具函数 */
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  let toastTimer;
+  function showToast(msg) {
+    const el = $('#toastEl');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+  }
+
+  /* ========================================================================
+     渲染单张任务卡片
+     ======================================================================== */
+  function renderCardHtml(task, opts = {}) {
+    const isSelected = opts.forceSelected || (state.chatOpen && state.chatScope === task.id);
+    const statusKey = (task.id === 'kw-032' && state.confirmedKw032) ? 'completed' :
+                      (task.id === 'kw-034' && state.answeredKw034) ? 'running' : task.status;
+    const statusLabel = STATUS_META[statusKey].label;
+    const noteText = (task.id === 'kw-034' && state.answeredKw034) ? '已提交回答 · 正在继续执行' : task.note;
+    const noteClass = statusKey === 'failed' ? 'is-fail' : statusKey === 'waiting_user' ? 'is-wait' : '';
+
+    let opsHtml = '';
+    if (task.git && statusKey !== 'running' && statusKey !== 'waiting_user' && statusKey !== 'idle') {
+      opsHtml += `<button type="button" class="card-op" data-action="merge" data-task="${task.id}" title="合并到主分支" aria-label="合并到主分支">${ICONS.merge}</button>`;
+    }
+    if (statusKey === 'idle') {
+      opsHtml += `<button type="button" class="card-op op-accent" data-action="start" data-task="${task.id}" title="开始开发" aria-label="开始开发">${ICONS.play}</button>`;
+    } else if (statusKey === 'running') {
+      opsHtml += `<button type="button" class="card-op" data-action="stop" data-task="${task.id}" title="停止当前轮次" aria-label="停止当前轮次">${ICONS.stop}</button>`;
+    } else if (statusKey === 'waiting_user') {
+      opsHtml += `<button type="button" class="card-op op-wait" data-action="open" data-task="${task.id}" title="查看待回答问题" aria-label="查看待回答问题">${ICONS.question}</button>`;
+    } else if (statusKey === 'needs_confirmation') {
+      opsHtml += `<button type="button" class="card-op op-accent" data-action="open" data-task="${task.id}" title="查看成果并确认" aria-label="查看成果并确认">${ICONS.checkDoc}</button>`;
+    } else if (statusKey === 'completed') {
+      opsHtml += `<button type="button" class="card-op" data-action="open" data-task="${task.id}" title="查看历史成果" aria-label="查看历史成果">${ICONS.checkDoc}</button>`;
+    } else if (statusKey === 'failed' || statusKey === 'interrupted') {
+      opsHtml += `<button type="button" class="card-op op-accent" data-action="start" data-task="${task.id}" title="${statusKey === 'failed' ? '重试开发' : '继续开发（自动接回原会话）'}" aria-label="继续开发">${ICONS.resume}</button>`;
+    }
+    opsHtml += `<button type="button" class="card-op" data-action="more" data-task="${task.id}" title="更多任务操作" aria-label="更多操作">${ICONS.more}</button>`;
+
+    const gitHtml = task.git
+      ? `<span class="card-git ${task.git.state}">${ICONS.git}${task.git.label}</span>`
+      : '';
+
+    return `
+      <article class="task-card ${isSelected ? 'selected' : ''} ${statusKey === 'waiting_user' ? 'waiting-user' : ''}" data-card-id="${task.id}" ${opts.hoverDemo ? 'style="border-color:var(--line-card-hover)"' : ''}>
+        <div class="card-top">
+          <button type="button" class="card-title-btn" data-action="open" data-task="${task.id}">
+            <span>${escapeHtml(task.title)}</span>
+          </button>
+          <span class="status-tag" data-status="${statusKey}"><span class="status-dot"></span>${statusLabel}</span>
+        </div>
+        ${noteText ? `<p class="card-note ${noteClass}">${escapeHtml(noteText)}</p>` : ''}
+        <div class="card-foot">
+          <div class="card-meta">
+            <span class="card-id">${task.num}</span>
+            ${gitHtml}
+          </div>
+          <div class="card-ops">${opsHtml}</div>
+        </div>
+      </article>
+    `;
+  }
+
+  /* ========================================================================
+     渲染功能专题看板
+     ======================================================================== */
+  function renderBoard() {
+    const container = $('#boardColumns');
+    container.innerHTML = TOPICS.map(topic => {
+      const list = TASKS.filter(t => t.topicId === topic.id);
+      const hiddenClass = state.mobileTopic !== topic.id ? 'mobile-hidden' : '';
+      return `
+        <section class="topic-col ${hiddenClass}" data-topic="${topic.id}" aria-label="${topic.name}">
+          <header class="topic-head">
+            <div class="topic-title-group">
+              <h2 class="topic-title">${escapeHtml(topic.name)}</h2>
+              <span class="topic-count">${list.length}</span>
+            </div>
+            <div class="topic-actions">
+              <button type="button" class="icon-btn" data-open-modal="create-task" data-topic-id="${topic.id}" title="在「${topic.name}」新建任务" aria-label="在 ${topic.name} 新建任务">${ICONS.plus}</button>
+              ${!topic.protected ? `<button type="button" class="icon-btn" data-toast="专题「${topic.name}」菜单：重命名 / 删除专题" title="专题选项" aria-label="${topic.name} 选项">${ICONS.more}</button>` : ''}
+            </div>
+          </header>
+          <div class="topic-tray">
+            ${list.length
+              ? list.map(t => renderCardHtml(t)).join('')
+              : `<div class="topic-empty">暂无任务<br/><button type="button" data-open-modal="create-task" data-topic-id="${topic.id}">＋ 添加任务</button></div>`
+            }
+          </div>
+        </section>
+      `;
+    }).join('');
+
+    // 更新手机端专题选择器
+    const activeTopic = TOPICS.find(t => t.id === state.mobileTopic) || TOPICS[0];
+    const activeCount = TASKS.filter(t => t.topicId === activeTopic.id).length;
+    $('#mobileTopicName').textContent = activeTopic.name;
+    $('#mobileTopicCount').textContent = String(activeCount);
+    $('#mobileTopicMenu').innerHTML = `
+      <div class="popover-label">切换功能专题</div>
+      ${TOPICS.map(t => {
+        const cnt = TASKS.filter(x => x.topicId === t.id).length;
+        return `<button type="button" class="popover-item" data-pick-mobile-topic="${t.id}">
+          <span class="item-left">${t.id === state.mobileTopic ? '<strong>' + escapeHtml(t.name) + '</strong>' : escapeHtml(t.name)}</span>
+          <span class="item-sub tabular">${cnt}</span>
+        </button>`;
+      }).join('')}
+      <div class="popover-divider"></div>
+      <button type="button" class="popover-item" data-open-modal="add-topic">＋ 新建功能专题</button>
+    `;
+
+    // 待回答计数
+    const waitingTasks = TASKS.filter(t => (t.id === 'kw-034' ? !state.answeredKw034 : t.status === 'waiting_user'));
+    const jumpBtn = $('#jumpWaitingBtn');
+    if (waitingTasks.length) {
+      jumpBtn.classList.remove('hidden');
+      jumpBtn.innerHTML = `<span class="dot"></span>${waitingTasks.length} 项待回答`;
+    } else {
+      jumpBtn.classList.add('hidden');
+    }
+  }
+
+  /* ========================================================================
+     渲染组件规范页的 7 态卡片
+     ======================================================================== */
+  function renderComponentSpecCards() {
+    const grid = $('#componentCardsGrid');
+    const samples = [
+      { task: TASKS.find(t => t.id === 'kw-036'), cap: '未开始 · 无 Git 占位，播放图标触发启动' },
+      { task: TASKS.find(t => t.id === 'kw-031'), cap: '执行中 · 仅展示真实进展与子 Agent 摘要' },
+      { task: TASKS.find(t => t.id === 'kw-034'), cap: '待回答 · 左侧琥珀细条提示需人工输入' },
+      { task: TASKS.find(t => t.id === 'kw-032'), cap: '待验收 · 青绿强调，明确先验收再完成' },
+      { task: TASKS.find(t => t.id === 'kw-024'), cap: '已完成 · Git 合并状态独立记录' },
+      { task: TASKS.find(t => t.id === 'kw-027'), cap: '执行失败 · 就地给出原因，保留旧记录' },
+      { task: TASKS.find(t => t.id === 'kw-033'), cap: '已中断 · 发消息或点继续自动接回原会话' }
+    ];
+    grid.innerHTML = samples.map(s => `
+      <div class="spec-specimen">
+        <div class="spec-tray-demo">${renderCardHtml(s.task)}</div>
+        <span class="spec-caption">${s.cap}</span>
+      </div>
+    `).join('');
+  }
+
+  /* ========================================================================
+     渲染右侧聊天面板（严格区分项目范围 vs 任务范围）
+     ======================================================================== */
+  function renderChat() {
+    const pane = $('#chatPane');
+    const ws = $('#workspaceBody');
+    const projBtn = $('#projectChatBtn');
+
+    if (!state.chatOpen) {
+      pane.classList.add('closed');
+      ws.classList.remove('chat-open');
+      projBtn.classList.remove('active');
+      return;
+    }
+
+    pane.classList.remove('closed');
+    ws.classList.add('chat-open');
+
+    const isProject = state.chatScope === 'project';
+    const task = isProject ? null : TASKS.find(t => t.id === state.chatScope);
+    projBtn.classList.toggle('active', isProject);
+
+    // 头部范围与操作
+    if (isProject) {
+      $('#chatScopeBar').innerHTML = `
+        <span class="scope-badge project">项目对话</span>
+        <span class="scope-crumb">北辰工作台 · 主目录 main</span>
+      `;
+      $('#chatTitle').textContent = '北辰工作台 · 项目级规划';
+      $('#chatHeadActions').innerHTML = `
+        <button type="button" class="icon-btn" id="closeChatBtn" title="收起聊天（不停止运行）" aria-label="收起聊天">${ICONS.close}</button>
+      `;
+      $('#chatSessionMeta').innerHTML = `<span class="mono">pi · 独立项目会话</span>`;
+      $('#composerModelLabel').textContent = 'pi · Claude Sonnet';
+    } else {
+      const topic = TOPICS.find(x => x.id === task.topicId);
+      const effectiveStatus = (task.id === 'kw-032' && state.confirmedKw032) ? 'completed' :
+                              (task.id === 'kw-034' && state.answeredKw034) ? 'running' : task.status;
+      $('#chatScopeBar').innerHTML = `
+        <span class="scope-badge task">任务对话</span>
+        <span class="scope-crumb mono">${task.num}</span>
+        <span class="scope-crumb">· ${escapeHtml(topic.name)}</span>
+        <span class="status-tag" data-status="${effectiveStatus}" style="margin-left:2px;"><span class="status-dot"></span>${STATUS_META[effectiveStatus].label}</span>
+      `;
+      $('#chatTitle').textContent = task.title;
+      $('#chatHeadActions').innerHTML = `
+        ${task.git ? `<button type="button" class="icon-btn" data-open-modal="${task.id === 'kw-027' ? 'merge-blocked' : 'merge-ready'}" title="合并到主分支" aria-label="合并到主分支">${ICONS.merge}</button>` : ''}
+        ${['idle', 'failed', 'interrupted'].includes(effectiveStatus) ? `<button type="button" class="icon-btn" data-action="start" data-task="${task.id}" title="开始或继续开发" aria-label="开始或继续开发">${ICONS.play}</button>` : ''}
+        <button type="button" class="icon-btn" id="closeChatBtn" title="收起聊天（不停止运行）" aria-label="收起聊天">${ICONS.close}</button>
+      `;
+      $('#chatSessionMeta').innerHTML = `
+        <button type="button" class="chat-return-link" id="returnProjectBtn">← 返回项目对话</button>
+      `;
+      $('#composerModelLabel').textContent = task.model;
+    }
+
+    // 渲染消息流
+    const stream = $('#chatStream');
+    const qDock = $('#pendingQuestionDock');
+    qDock.classList.add('hidden');
+    qDock.innerHTML = '';
+
+    const onlyQ = state.chatFilter === 'questions';
+
+    if (isProject) {
+      stream.innerHTML = `
+        <div class="scope-hint-banner">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>
+          <span>项目范围对话：用于架构讨论与拆解，不直接改动各任务独立 worktree。</span>
+        </div>
+        <div class="msg-user">
+          <div class="msg-user-bubble">把工作台卡片操作区收紧和手机专题切换拆成两个独立任务，分别放进「工作台体验」专题。</div>
+          <div class="msg-meta">你 · 10:08 · 已发送</div>
+        </div>
+        ${onlyQ ? '' : `
+        <div class="msg-assistant">
+          <div class="msg-assistant-head">
+            <span class="pi-avatar">π</span>
+            <span class="msg-assistant-name">pi</span>
+            <span class="msg-meta">10:09</span>
+          </div>
+          <div class="msg-prose">
+            <p>已梳理两个任务边界，互不共享写入文件，可独立在各自 worktree 推进：</p>
+            <p>1. <strong>KW-032 收紧任务卡片的操作区</strong> — 标题与状态居首行，底部仅留编号、Git 与轻量图标。<br/>
+            2. <strong>KW-034 手机专题切换只保留一个入口</strong> — 窄屏统一收敛至列头选择器，保留 44px 触控区。</p>
+          </div>
+        </div>`}
+      `;
+    } else if (task.id === 'kw-032') {
+      const done = state.confirmedKw032;
+      stream.innerHTML = `
+        <div class="msg-user">
+          <div class="msg-user-bubble">卡片不要再加一层操作条。标题优先，合并放回轻量图标区，正文别缩小到 11px。</div>
+          <div class="msg-meta">你 · 10:24 · 已发送</div>
+        </div>
+        ${onlyQ ? '' : `
+        <div class="msg-assistant">
+          <div class="msg-assistant-head">
+            <span class="pi-avatar">π</span>
+            <span class="msg-assistant-name">pi</span>
+            <span class="msg-meta">10:26 · 第 2 轮</span>
+          </div>
+          <div class="msg-prose">
+            <p>已完成卡片操作区收紧：标题维持 <strong>14px / 600</strong>，状态与标题同首行；编号和 Git 状态落在底栏左侧，常用动作以 15px 图标排布，低频操作收进 <code>···</code> 菜单。</p>
+            <div class="code-block">
+              <div class="code-block-head">
+                <span>CSS · 卡片轮廓反馈</span>
+                <button type="button" class="code-copy-btn" data-copy-code=".task-card:hover { border-color: var(--line-card-hover); }">复制</button>
+              </div>
+              <pre>.task-card { border: 1px solid var(--line-card); }
+.task-card:hover { border-color: var(--line-card-hover); }
+.task-card.selected { border-color: var(--accent-bright); }</pre>
+            </div>
+          </div>
+
+          <details class="evidence-disclosure" open>
+            <summary>
+              <span class="ev-left">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3 6-6"/><rect x="3" y="4" width="18" height="16" rx="2"/></svg>
+                实际工具依据 · 3 项已返回
+              </span>
+              <span class="ev-badge">与 AI 摘要独立</span>
+            </summary>
+            <div class="evidence-list">
+              <div class="evidence-row"><span class="ev-ok">✓</span><span class="ev-kind">edit_file</span><span>apps/web/src/board-cards.css（收敛操作区与轮廓）</span></div>
+              <div class="evidence-row"><span class="ev-ok">✓</span><span class="ev-kind">edit_file</span><span>apps/web/src/KanbanBoard.vue（合并与图标动作）</span></div>
+              <div class="evidence-row"><span class="ev-ok">✓</span><span class="ev-kind">vitest</span><span>360px / 390px 卡片布局与可访问性断言通过</span></div>
+            </div>
+          </details>
+
+          <div class="next-step-card">
+            <div class="next-step-head">
+              <span class="next-step-title">
+                ${done ? '已确认完成 · 保留工作区记录' : '本轮成果待验收 · 有依据的下一步'}
+              </span>
+              <span class="scope-crumb mono">task/kw-032</span>
+            </div>
+            <div class="next-step-facts">
+              <div class="fact-item"><span class="fact-label">改动范围</span><span class="fact-val">2 个文件</span></div>
+              <div class="fact-item"><span class="fact-label">工具验证</span><span class="fact-val">3 / 3 通过</span></div>
+              <div class="fact-item"><span class="fact-label">Git 状态</span><span class="fact-val">未合并</span></div>
+            </div>
+            <div class="next-step-actions">
+              ${done
+                ? `<span class="status-tag" data-status="completed"><span class="status-dot"></span>已完成（显式确认）</span>`
+                : `<button type="button" class="btn btn-primary" data-open-modal="complete-task">确认任务完成</button>`
+              }
+              <button type="button" class="btn btn-outline" data-open-modal="merge-ready">合并到主分支…</button>
+            </div>
+          </div>
+        </div>`}
+      `;
+    } else if (task.id === 'kw-034') {
+      stream.innerHTML = `
+        <div class="msg-user">
+          <div class="msg-user-bubble">手机上专题切换不要既在顶栏又在列表上方出现两遍，只留一个明确入口。</div>
+          <div class="msg-meta">你 · 10:15 · 已发送</div>
+        </div>
+        ${onlyQ ? '' : `
+        <div class="msg-assistant">
+          <div class="msg-assistant-head">
+            <span class="pi-avatar">π</span>
+            <span class="msg-assistant-name">pi</span>
+            <span class="msg-meta">10:16</span>
+          </div>
+          <div class="msg-prose">
+            <p>已核对窄屏列头结构。在隐藏桌面工具栏后，「删除当前专题」需要确定新的放置位置，请在下方确认后再继续修改。</p>
+          </div>
+          ${state.answeredKw034 ? `
+            <div class="turn-notice">
+              <div class="turn-notice-title">已提交回答 · 正在继续执行</div>
+              <div class="scope-crumb">选择：放入专题下拉菜单底部操作区（已保留你的草稿）。</div>
+            </div>
+          ` : ''}
+        </div>`}
+      `;
+
+      if (!state.answeredKw034) {
+        qDock.classList.remove('hidden');
+        qDock.innerHTML = `
+          <div class="pq-head">
+            <span class="pq-title">${ICONS.question} 待你回答 · 1 个阻塞问题</span>
+            <span class="pq-hint">不会清空下方草稿</span>
+          </div>
+          <div class="pq-body">手机端「删除当前专题」放在哪里更顺手？</div>
+          <div class="pq-options">
+            <label class="pq-option ${state.selectedAnswerOption === 'opt1' ? 'chosen' : ''}">
+              <input type="radio" name="kw034q" value="opt1" ${state.selectedAnswerOption === 'opt1' ? 'checked' : ''} />
+              <span><strong>放入专题下拉菜单底部</strong> — 与「新建专题」相邻，不占列头宽度</span>
+            </label>
+            <label class="pq-option ${state.selectedAnswerOption === 'opt2' ? 'chosen' : ''}">
+              <input type="radio" name="kw034q" value="opt2" ${state.selectedAnswerOption === 'opt2' ? 'checked' : ''} />
+              <span><strong>保留在列头更多菜单</strong> — 专题切换只负责切换，管理动作分离</span>
+            </label>
+          </div>
+          <div class="pq-foot">
+            <span class="pq-hint">提交后立即续接当前 pi 轮次</span>
+            <button type="button" class="btn btn-primary" id="submitAnswerBtn" style="height:30px;">提交回答并继续</button>
+          </div>
+        `;
+      }
+    } else if (task.id === 'kw-031') {
+      stream.innerHTML = `
+        <div class="msg-user">
+          <div class="msg-user-bubble">每个任务创建时保存当时选中的模型快照；后面改默认模型，不能追溯覆盖旧任务。</div>
+          <div class="msg-meta">你 · 10:21 · 已发送</div>
+        </div>
+        ${onlyQ ? '' : `
+        <div class="msg-assistant">
+          <div class="msg-assistant-head">
+            <span class="pi-avatar">π</span>
+            <span class="msg-assistant-name">pi</span>
+            <span class="msg-meta">执行中 · 2 个子 Agent</span>
+          </div>
+          <div class="msg-prose">
+            <p>正在 <code>task/kw-031</code> 中补齐 SQLite 快照读写与单测验证，完成后会给出工具证据供你验收。</p>
+          </div>
+          <div class="turn-notice">
+            <div class="turn-notice-title">当前轮次运行中</div>
+            <div class="scope-crumb">关闭或收起聊天抽屉不会中断后台执行；如需终止请显式停止。</div>
+            <div><button type="button" class="btn btn-outline" data-open-modal="stop-turn">停止当前轮次…</button></div>
+          </div>
+        </div>`}
+      `;
+    } else if (task.id === 'kw-027') {
+      stream.innerHTML = `
+        <div class="msg-user">
+          <div class="msg-user-bubble">主分支合并完成后记录本次构建和校验命令的退出码。</div>
+          <div class="msg-meta">你 · 09:40 · 已发送</div>
+        </div>
+        ${onlyQ ? '' : `
+        <div class="msg-assistant">
+          <div class="msg-assistant-head">
+            <span class="pi-avatar">π</span>
+            <span class="msg-assistant-name">pi</span>
+            <span class="msg-meta">09:44</span>
+          </div>
+          <div class="turn-notice is-fail">
+            <div class="turn-notice-title">验证命令退出（exit 1）· 保留上次结果记录</div>
+            <div style="color:var(--ink-secondary);line-height:1.55;">
+              <code>go test ./internal/merge/...</code> 在校验远端 SHA 缺失分支时失败。未覆盖已有确认状态，你可以补充说明或直接重试。
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-outline" data-open-modal="merge-blocked">查看受阻详情</button>
+              <button type="button" class="btn btn-primary" data-toast="静态演示：重试将接回原 task/kw-027 会话">重试本轮</button>
+            </div>
+          </div>
+        </div>`}
+      `;
+    } else if (task.id === 'kw-033') {
+      stream.innerHTML = `
+        <div class="msg-user">
+          <div class="msg-user-bubble">补齐交付设置页在 360px 窄屏下的字段折行与操作对齐。</div>
+          <div class="msg-meta">你 · 昨天 21:12 · 已发送</div>
+        </div>
+        ${onlyQ ? '' : `
+        <div class="turn-notice">
+          <div class="turn-notice-title">上次会话已中断 · 不会标记为待验收</div>
+          <div style="color:var(--ink-secondary);line-height:1.55;">
+            无需先点额外恢复按钮：直接在下方发送新消息，或点击标题栏播放图标「继续开发」，系统会自动接回原 <code class="mono">pi</code> 会话与 <code class="mono">task/kw-033</code> worktree，且不会重发旧指令。
+          </div>
+        </div>`}
+      `;
+    } else {
+      stream.innerHTML = `
+        <div class="scope-hint-banner">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          <span>尚未启动 pi 会话。发送首条消息或点击「开始开发」时才创建独立会话；可先在右下角选定本任务模型快照。</span>
+        </div>
+      `;
+    }
+
+    // 同步草稿隔离并滚动到最新回复
+    const key = isProject ? 'project' : task.id;
+    $('#composerInput').value = DRAFTS[key] || '';
+    state.previewDraft = false;
+    $('#composerPreview').classList.add('hidden');
+    $('#composerInput').classList.remove('hidden');
+    $('#togglePreviewBtn').classList.remove('active');
+    requestAnimationFrame(() => { stream.scrollTop = stream.scrollHeight; });
+  }
+
+  /* ========================================================================
+     渲染文件视图与终端视图
+     ======================================================================== */
+  function renderFiles() {
+    const q = ($('#fileFilterInput')?.value || '').trim().toLowerCase();
+    const list = FILES.filter(f => !q || f.name.toLowerCase().includes(q));
+    $('#fileTableBody').innerHTML = list.map(f => `
+      <tr class="file-row ${state.selectedFile === f.name ? 'selected' : ''}" data-file-name="${f.name}">
+        <td><div class="file-name-cell">${f.type === 'dir' ? ICONS.folder : ICONS.file}<span>${escapeHtml(f.name)}</span></div></td>
+        <td class="tabular" style="color:var(--ink-muted)">${f.size}</td>
+        <td class="tabular" style="color:var(--ink-muted)">${f.time}</td>
+      </tr>
+    `).join('');
+
+    const cur = FILES.find(f => f.name === state.selectedFile) || FILES[1];
+    $('#inspFileName').textContent = cur.name;
+    $('#inspFilePath').textContent = cur.path;
+    $('#inspFileSize').textContent = cur.size;
+    $('#inspFileTime').textContent = cur.time;
+  }
+
+  function renderTerminal() {
+    const el = $('#termSurface');
+    $$('.term-tab').forEach(b => b.classList.toggle('active', b.dataset.term === state.termTab));
+    if (state.termTab === 'worktree') {
+      el.innerHTML = `
+        <div><span class="term-prompt">~/projects/beichen/.worktrees/kw-032</span> <span class="term-dim">(task/kw-032)</span></div>
+        <div>$ git status -sb</div>
+        <div class="term-dim">## task/kw-032</div>
+        <div> M apps/web/src/KanbanBoard.vue</div>
+        <div> M apps/web/src/board-cards.css</div>
+        <div style="margin-top:10px;"><span class="term-prompt">~/projects/beichen/.worktrees/kw-032</span> $ <span class="term-cursor"></span></div>
+      `;
+    } else {
+      el.innerHTML = `
+        <div><span class="term-prompt">~/projects/beichen/.worktrees/kw-032</span> $ npm test -- --run board-cards</div>
+        <div class="term-dim">RUN  v3.2.0 /home/dev/beichen/.worktrees/kw-032</div>
+        <div class="term-ok"> ✓ src/board-cards.spec.ts (6 tests) 142ms</div>
+        <div class="term-ok"> ✓ src/mobile-topic-header.spec.ts (4 tests) 98ms</div>
+        <div style="margin-top:8px;">Test Files  2 passed (2)</div>
+        <div>     Tests  10 passed (10)</div>
+        <div style="margin-top:10px;"><span class="term-prompt">~/projects/beichen/.worktrees/kw-032</span> $ <span class="term-cursor"></span></div>
+      `;
+    }
+  }
+
+  /* ========================================================================
+     视图切换
+     ======================================================================== */
+  function setView(viewName) {
+    state.view = viewName;
+    ['board', 'files', 'terminal', 'components', 'states'].forEach(v => {
+      const sec = $('#view-' + v);
+      if (sec) sec.classList.toggle('hidden', v !== viewName);
+    });
+    $$('.view-tab').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.view === viewName);
+    });
+    $$('.review-nav-btn').forEach(btn => {
+      const target = btn.dataset.reviewNav;
+      const active = (target === viewName && !state.chatOpen) ||
+                     (target === 'chat-review' && viewName === 'board' && state.chatOpen && state.chatScope === 'kw-032') ||
+                     (target === 'chat-waiting' && viewName === 'board' && state.chatOpen && state.chatScope === 'kw-034');
+      btn.classList.toggle('active', active);
+    });
+    if (viewName === 'components' || viewName === 'states') {
+      state.chatOpen = false;
+      renderChat();
+    }
+    if (viewName === 'files') renderFiles();
+    if (viewName === 'terminal') renderTerminal();
+    if (viewName === 'components') renderComponentSpecCards();
+  }
+
+  function openChat(scopeId) {
+    if (state.view !== 'board') setView('board');
+    state.chatScope = scopeId;
+    state.chatOpen = true;
+    renderBoard();
+    renderChat();
+  }
+
+  /* ========================================================================
+     模态弹层：创建任务 / 合并审核（正常与受阻） / 模型设置 / 添加项目 / 确认完成 / 停止
+     ======================================================================== */
+  function openModal(kind, extra = {}) {
+    const backdrop = $('#modalBackdrop');
+    const card = $('#modalCard');
+    let html = '';
+
+    if (kind === 'create-task') {
+      const defTopic = extra.topicId || 't-ux';
+      html = `
+        <div class="modal-head">
+          <h2>创建任务卡片</h2>
+          <button type="button" class="icon-btn" data-close-modal aria-label="关闭">${ICONS.close}</button>
+        </div>
+        <div class="modal-body">
+          <div class="field">
+            <label for="mTopic">所属功能专题</label>
+            <select id="mTopic">
+              ${TOPICS.map(t => `<option value="${t.id}" ${t.id === defTopic ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="mReq">完整需求描述</label>
+            <textarea id="mReq" placeholder="写清目标、范围和验收标准；标题将由模型自动归纳，无需重复填写标题。"></textarea>
+            <span class="field-help">「仅创建」不启动 Agent；「创建并开始」将直接建卡并在独立 worktree 启动当前默认模型。</span>
+          </div>
+        </div>
+        <div class="modal-foot between">
+          <button type="button" class="btn btn-ghost" data-close-modal>取消</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-outline" data-close-modal data-toast="静态演示：已仅创建卡片（未启动 Agent）">仅创建</button>
+            <button type="button" class="btn btn-primary" data-close-modal data-toast="静态演示：创建并开始开发（不执行真实写入）">创建并开始</button>
+          </div>
+        </div>
+      `;
+    } else if (kind === 'merge-ready' || kind === 'merge-blocked') {
+      const blocked = kind === 'merge-blocked';
+      html = `
+        <div class="modal-head">
+          <h2>合并到主分支 · 审核</h2>
+          <button type="button" class="icon-btn" data-close-modal aria-label="关闭">${ICONS.close}</button>
+        </div>
+        <div class="modal-body">
+          <div class="merge-summary-box">
+            <div class="merge-branch-line">
+              <span>${blocked ? 'task/kw-027' : 'task/kw-032'}</span>
+              <span style="color:var(--ink-muted)">→</span>
+              <strong>main</strong>
+              <span class="scope-crumb">(${blocked ? 'c41d09a' : '7685bb3'})</span>
+            </div>
+            <ul class="merge-file-list">
+              <li><span class="m-flag">M</span><span>${blocked ? 'internal/merge/evidence.go' : 'apps/web/src/KanbanBoard.vue'}</span></li>
+              <li><span class="m-flag">M</span><span>${blocked ? 'internal/merge/evidence_test.go' : 'apps/web/src/board-cards.css'}</span></li>
+            </ul>
+          </div>
+          ${blocked ? `
+            <div class="callout error">
+              <strong>合并受阻：检测到工作区存在未解决的冲突或失败校验</strong><br/>
+              系统不会强制合并或自动覆盖主分支。请先在任务会话中修复并重新验证，再发起审核。
+            </div>
+          ` : `
+            <div class="field">
+              <label for="mCommitMsg">提交说明</label>
+              <input id="mCommitMsg" type="text" value="收紧任务卡片操作区与窄屏布局" />
+              <span class="field-help">提交身份：Kaiwu &lt;kaiwu@localhost&gt; · 本地合并会先提交上述改动再普通合并到 main。</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <label class="pq-option chosen">
+                <input type="radio" name="mergeMode" checked />
+                <span><strong>仅在本地提交并合并</strong> — 不上传远程，保留原任务分支与 pi 会话</span>
+              </label>
+              <label class="pq-option">
+                <input type="radio" name="mergeMode" />
+                <span><strong>合并后推送到 origin/main</strong> — 需显式选择才上传，可能触发远程构建</span>
+              </label>
+            </div>
+            <div class="callout">保留任务分支、独立 worktree 与原 pi 会话；如遇冲突将立即中止，不自动重放。</div>
+          `}
+        </div>
+        <div class="modal-foot between">
+          <button type="button" class="btn btn-ghost" data-open-modal="${blocked ? 'merge-ready' : 'merge-blocked'}">切换：${blocked ? '看正常态' : '看受阻态'}</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-outline" data-close-modal>取消</button>
+            <button type="button" class="btn btn-primary" ${blocked ? 'disabled' : ''} data-close-modal data-toast="静态演示：不执行真实 Git 提交或合并">确认本地合并</button>
+          </div>
+        </div>
+      `;
+    } else if (kind === 'settings') {
+      html = `
+        <div class="modal-head">
+          <h2>模型与 pi 连接设置</h2>
+          <button type="button" class="icon-btn" data-close-modal aria-label="关闭">${ICONS.close}</button>
+        </div>
+        <div class="modal-body">
+          <div class="callout">
+            已从服务器 PATH 检测到 <strong>pi CLI</strong>（v0.42 · 凭据隔离就绪）。仅复制所选提供商凭据到任务隔离目录，不加载个人扩展。
+          </div>
+          <div class="field">
+            <label for="mDefModel">默认模型（用于新会话）</label>
+            <select id="mDefModel">
+              <option selected>anthropic / claude-sonnet-4</option>
+              <option>openai / gpt-5.4</option>
+              <option>google / gemini-2.5-pro</option>
+            </select>
+            <span class="field-help">默认设置持久化保存；已创建任务的配置快照不会被追溯修改。</span>
+          </div>
+          <div class="field">
+            <label for="mConnMode">连接方式</label>
+            <select id="mConnMode">
+              <option selected>沿用服务器已登录 pi 凭据</option>
+              <option>独立 API 连接（自定义端点）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="mApiUrl">服务 URL（可选）</label>
+            <input id="mApiUrl" type="text" value="https://api.example.test/v1" />
+            <span class="field-help">静态演示请勿输入真实 API Key。</span>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" data-close-modal>取消</button>
+          <button type="button" class="btn btn-primary" data-close-modal data-toast="静态演示：已保存默认模型（不修改已有任务快照）">保存设置</button>
+        </div>
+      `;
+    } else if (kind === 'add-project') {
+      html = `
+        <div class="modal-head">
+          <h2>添加项目目录</h2>
+          <button type="button" class="icon-btn" data-close-modal aria-label="关闭">${ICONS.close}</button>
+        </div>
+        <div class="modal-body">
+          <div class="field">
+            <label for="mProjName">项目名称</label>
+            <input id="mProjName" type="text" placeholder="例如：北辰工作台" />
+          </div>
+          <div class="field">
+            <label for="mProjPath">服务器绝对路径</label>
+            <input id="mProjPath" type="text" class="mono" placeholder="/home/dev/projects/beichen" />
+            <span class="field-help">目录不存在时自动创建；未初始化 Git 时自动初始化，无需额外勾选。</span>
+          </div>
+          <div class="field">
+            <label for="mProjRemote">Git 远程地址（可选）</label>
+            <input id="mProjRemote" type="text" class="mono" placeholder="留空则沿用原配置" />
+            <span class="field-help">填写后仅配置 origin，不覆盖已有 origin，不自动克隆、提交或推送。</span>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" data-close-modal>取消</button>
+          <button type="button" class="btn btn-primary" data-close-modal data-toast="静态演示：未写入本地目录">保存项目</button>
+        </div>
+      `;
+    } else if (kind === 'add-topic') {
+      html = `
+        <div class="modal-head">
+          <h2>添加功能专题</h2>
+          <button type="button" class="icon-btn" data-close-modal aria-label="关闭">${ICONS.close}</button>
+        </div>
+        <div class="modal-body">
+          <div class="field">
+            <label for="mTopicName">专题名称</label>
+            <input id="mTopicName" type="text" placeholder="例如：性能优化 / 移动端适配" />
+            <span class="field-help">专题用于按功能归类任务，独立于任务的执行状态。</span>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" data-close-modal>取消</button>
+          <button type="button" class="btn btn-primary" data-close-modal data-toast="静态演示：新增专题仅示意">添加专题</button>
+        </div>
+      `;
+    } else if (kind === 'git-settings') {
+      html = `
+        <div class="modal-head">
+          <h2>项目 Git 与主分支设置</h2>
+          <button type="button" class="icon-btn" data-close-modal aria-label="关闭">${ICONS.close}</button>
+        </div>
+        <div class="modal-body">
+          <div class="callout">当前已冻结默认主分支：<strong class="mono">main</strong>。所有新任务的独立 worktree 均从此分支派生。</div>
+          <div class="field">
+            <label for="mMainBranch">主分支覆盖（高级，可选）</label>
+            <input id="mMainBranch" type="text" class="mono" placeholder="留空继续使用自动识别的 main" />
+          </div>
+          <div class="field">
+            <label for="mGitAuthor">提交者名称</label>
+            <input id="mGitAuthor" type="text" value="Kaiwu" />
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" data-close-modal>取消</button>
+          <button type="button" class="btn btn-primary" data-close-modal data-toast="静态演示：未写入 Git 配置">保存</button>
+        </div>
+      `;
+    } else if (kind === 'complete-task') {
+      html = `
+        <div class="modal-head">
+          <h2>确认任务完成</h2>
+          <button type="button" class="icon-btn" data-close-modal aria-label="关闭">${ICONS.close}</button>
+        </div>
+        <div class="modal-body">
+          <p style="margin:0;font-size:14px;color:var(--ink-secondary);line-height:1.6;">
+            将针对 <strong>KW-032 收紧任务卡片的操作区</strong> 的最新已结束轮次显式标记为「已完成」。
+          </p>
+          <div class="callout">该操作仅确认开发成果，<strong>不会</strong>触发 Git 提交、合并或推送；完成后仍可随时独立合并。</div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" data-close-modal>取消</button>
+          <button type="button" class="btn btn-primary" id="confirmCompleteBtn">确认标记完成</button>
+        </div>
+      `;
+    } else if (kind === 'stop-turn') {
+      html = `
+        <div class="modal-head">
+          <h2>停止当前轮次</h2>
+          <button type="button" class="icon-btn" data-close-modal aria-label="关闭">${ICONS.close}</button>
+        </div>
+        <div class="modal-body">
+          <p style="margin:0;font-size:14px;color:var(--ink-secondary);line-height:1.6;">
+            停止后任务将转入「已中断」状态，不会生成待验收结果，已写入 worktree 的文件与历史记录会原样保留。
+          </p>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" data-close-modal>继续运行</button>
+          <button type="button" class="btn btn-danger" data-close-modal data-toast="静态演示：已发出停止指令">确认停止</button>
+        </div>
+      `;
+    }
+
+    card.innerHTML = html;
+    backdrop.classList.remove('hidden');
+  }
+
+  function closeModal() {
+    $('#modalBackdrop').classList.add('hidden');
+  }
+
+  /* ========================================================================
+     主题切换（浅色清白 / 深色石板）
+     ======================================================================== */
+  function setTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    const icon = $('#themeIcon');
+    if (theme === 'dark') {
+      icon.innerHTML = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>';
+    } else {
+      icon.innerHTML = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+    }
+  }
+
+  /* ========================================================================
+     事件绑定
+     ======================================================================== */
+  function closeAllMenus() {
+    $('#projectMenu').classList.add('hidden');
+    $('#moreMenu').classList.add('hidden');
+    $('#mobileTopicMenu').classList.add('hidden');
+    $('#projectBtn').setAttribute('aria-expanded', 'false');
+    $('#mobileTopicBtn').setAttribute('aria-expanded', 'false');
+  }
+
+  document.addEventListener('click', (e) => {
+    const target = e.target;
+
+    // 关闭弹出菜单
+    if (!target.closest('.project-trigger-wrap') && !target.closest('.mobile-topic-select-wrap')) {
+      closeAllMenus();
+    }
+
+    // 品牌点回主看板
+    if (target.closest('#brandBtn')) {
+      setView('board');
+      return;
+    }
+
+    // 项目菜单
+    if (target.closest('#projectBtn')) {
+      const m = $('#projectMenu');
+      const open = m.classList.contains('hidden');
+      closeAllMenus();
+      if (open) { m.classList.remove('hidden'); $('#projectBtn').setAttribute('aria-expanded', 'true'); }
+      return;
+    }
+
+    // 更多菜单
+    if (target.closest('#moreMenuBtn')) {
+      const m = $('#moreMenu');
+      const open = m.classList.contains('hidden');
+      closeAllMenus();
+      if (open) m.classList.remove('hidden');
+      return;
+    }
+
+    // 手机专题菜单
+    if (target.closest('#mobileTopicBtn')) {
+      const m = $('#mobileTopicMenu');
+      const open = m.classList.contains('hidden');
+      closeAllMenus();
+      if (open) { m.classList.remove('hidden'); $('#mobileTopicBtn').setAttribute('aria-expanded', 'true'); }
+      return;
+    }
+
+    // 选择手机专题
+    const pickMobile = target.closest('[data-pick-mobile-topic]');
+    if (pickMobile) {
+      state.mobileTopic = pickMobile.dataset.pickMobileTopic;
+      closeAllMenus();
+      renderBoard();
+      return;
+    }
+
+    // 切换项目名
+    const switchProj = target.closest('[data-switch-project]');
+    if (switchProj) {
+      $('#projectNameLabel').textContent = switchProj.dataset.switchProject;
+      closeAllMenus();
+      showToast('已切换项目：' + switchProj.dataset.switchProject);
+      return;
+    }
+
+    // 视图切换
+    const viewBtn = target.closest('[data-view]');
+    if (viewBtn) {
+      closeAllMenus();
+      setView(viewBtn.dataset.view);
+      return;
+    }
+
+    // 项目对话按钮
+    if (target.closest('#projectChatBtn')) {
+      if (state.chatOpen && state.chatScope === 'project') {
+        state.chatOpen = false;
+        renderBoard();
+        renderChat();
+      } else {
+        openChat('project');
+      }
+      return;
+    }
+
+    // 定位待回答任务
+    if (target.closest('#jumpWaitingBtn')) {
+      state.mobileTopic = 't-ux';
+      openChat('kw-034');
+      return;
+    }
+
+    // 主题切换
+    if (target.closest('#themeToggleBtn')) {
+      const cur = document.documentElement.getAttribute('data-theme');
+      setTheme(cur === 'dark' ? 'light' : 'dark');
+      return;
+    }
+
+    // 模态打开 / 关闭
+    const modalBtn = target.closest('[data-open-modal]');
+    if (modalBtn) {
+      closeAllMenus();
+      $('#reviewSheet').classList.add('hidden');
+      openModal(modalBtn.dataset.openModal, { topicId: modalBtn.dataset.topicId });
+      return;
+    }
+    if (target.closest('[data-close-modal]') || target === $('#modalBackdrop')) {
+      const toastMsg = target.closest('[data-toast]')?.dataset.toast;
+      closeModal();
+      if (toastMsg) showToast(toastMsg);
+      return;
+    }
+
+    // 确认任务完成
+    if (target.closest('#confirmCompleteBtn')) {
+      state.confirmedKw032 = true;
+      closeModal();
+      renderBoard();
+      renderChat();
+      showToast('KW-032 已标记完成（Git 状态保持独立）');
+      return;
+    }
+
+    // 提交待回答问题
+    if (target.closest('#submitAnswerBtn')) {
+      state.answeredKw034 = true;
+      renderBoard();
+      renderChat();
+      showToast('已提交回答并续接当前 pi 轮次');
+      return;
+    }
+
+    // 聊天内动作
+    if (target.closest('#closeChatBtn') || target.closest('#chatBackMobile')) {
+      state.chatOpen = false;
+      renderBoard();
+      renderChat();
+      return;
+    }
+    if (target.closest('#returnProjectBtn')) {
+      openChat('project');
+      return;
+    }
+    const filterBtn = target.closest('[data-chat-filter]');
+    if (filterBtn) {
+      state.chatFilter = filterBtn.dataset.chatFilter;
+      $$('[data-chat-filter]').forEach(b => b.classList.toggle('active', b.dataset.chatFilter === state.chatFilter));
+      renderChat();
+      return;
+    }
+
+    // 复制代码
+    const copyBtn = target.closest('[data-copy-code]');
+    if (copyBtn) {
+      copyBtn.textContent = '已复制';
+      setTimeout(() => { copyBtn.textContent = '复制'; }, 1400);
+      showToast('代码片段已复制');
+      return;
+    }
+
+    // 任务卡片操作
+    const opBtn = target.closest('[data-action]');
+    if (opBtn) {
+      const act = opBtn.dataset.action;
+      const tid = opBtn.dataset.task;
+      if (act === 'open') openChat(tid);
+      else if (act === 'merge') openModal(tid === 'kw-027' ? 'merge-blocked' : 'merge-ready');
+      else if (act === 'stop') openModal('stop-turn');
+      else if (act === 'start') { openChat(tid); showToast('静态演示：准备启动 / 接回原 pi 会话与 worktree'); }
+      else if (act === 'more') showToast('卡片菜单：重命名 / 移动专题 / 删除任务');
+      return;
+    }
+    const cardEl = target.closest('.task-card[data-card-id]');
+    if (cardEl && !target.closest('#view-components')) {
+      openChat(cardEl.dataset.cardId);
+      return;
+    }
+
+    // 文件行点击
+    const fileRow = target.closest('.file-row[data-file-name]');
+    if (fileRow) {
+      state.selectedFile = fileRow.dataset.fileName;
+      renderFiles();
+      return;
+    }
+    if (target.closest('#attachFileBtn')) {
+      showToast('已将 ' + state.selectedFile + ' 加入当前对话附件（不自动发送）');
+      return;
+    }
+
+    // 终端标签
+    const termBtn = target.closest('.term-tab[data-term]');
+    if (termBtn) {
+      state.termTab = termBtn.dataset.term;
+      renderTerminal();
+      return;
+    }
+
+    // 边界状态切换
+    const stTab = target.closest('[data-state-tab]');
+    if (stTab) {
+      const tab = stTab.dataset.stateTab;
+      $$('[data-state-tab]').forEach(b => b.classList.toggle('active', b.dataset.stateTab === tab));
+      ['login', 'no-project', 'uncertain'].forEach(k => {
+        $('#state-' + k).classList.toggle('hidden', k !== tab);
+      });
+      return;
+    }
+
+    // 登录令牌显隐
+    if (target.closest('#toggleTokenVis')) {
+      const inp = $('#loginTokenInput');
+      const isPwd = inp.type === 'password';
+      inp.type = isPwd ? 'text' : 'password';
+      $('#toggleTokenVis').textContent = isPwd ? '隐藏' : '显示';
+      return;
+    }
+
+    // 评审浮标切换
+    if (target.closest('#reviewPillBtn')) {
+      const sheet = $('#reviewSheet');
+      const open = sheet.classList.contains('hidden');
+      sheet.classList.toggle('hidden', !open);
+      $('#reviewPillBtn').setAttribute('aria-expanded', String(open));
+      return;
+    }
+    if (target.closest('#hideReviewDockBtn')) {
+      $('#reviewDock').classList.add('is-hidden');
+      showToast('评审浮标已隐藏（按 H 键可重新显示）');
+      return;
+    }
+    const revNav = target.closest('[data-review-nav]');
+    if (revNav) {
+      const dest = revNav.dataset.reviewNav;
+      $('#reviewSheet').classList.add('hidden');
+      if (dest === 'board') {
+        state.chatOpen = false;
+        setView('board');
+        renderBoard();
+        renderChat();
+      } else if (dest === 'chat-review') {
+        openChat('kw-032');
+      } else if (dest === 'chat-waiting') {
+        openChat('kw-034');
+      } else {
+        setView(dest);
+      }
+      return;
+    }
+
+    // 通用 toast
+    const toastBtn = target.closest('[data-toast]');
+    if (toastBtn) {
+      showToast(toastBtn.dataset.toast);
+    }
+  });
+
+  // 监听待答单选变化
+  document.addEventListener('change', (e) => {
+    if (e.target.name === 'kw034q') {
+      state.selectedAnswerOption = e.target.value;
+      $$('.pq-option', $('#pendingQuestionDock')).forEach(lbl => {
+        lbl.classList.toggle('chosen', lbl.querySelector('input').checked);
+      });
+    }
+    if (e.target.name === 'mergeMode') {
+      $$('.pq-option', $('#modalCard')).forEach(lbl => {
+        lbl.classList.toggle('chosen', lbl.querySelector('input').checked);
+      });
+    }
+  });
+
+  // 草稿隔离保存 & 预览切换 & 发送演示
+  $('#composerInput').addEventListener('input', (e) => {
+    const key = state.chatScope === 'project' ? 'project' : state.chatScope;
+    DRAFTS[key] = e.target.value;
+  });
+  $('#togglePreviewBtn').addEventListener('click', () => {
+    state.previewDraft = !state.previewDraft;
+    const inp = $('#composerInput');
+    const prev = $('#composerPreview');
+    $('#togglePreviewBtn').classList.toggle('active', state.previewDraft);
+    if (state.previewDraft) {
+      prev.innerHTML = inp.value.trim()
+        ? escapeHtml(inp.value).replace(/\n/g, '<br/>')
+        : '<span style="color:var(--ink-faint)">当前草稿为空，暂无预览内容。</span>';
+      inp.classList.add('hidden');
+      prev.classList.remove('hidden');
+    } else {
+      prev.classList.add('hidden');
+      inp.classList.remove('hidden');
+      inp.focus();
+    }
+  });
+  $('#sendMsgBtn').addEventListener('click', () => {
+    const val = $('#composerInput').value.trim();
+    if (!val) { showToast('请输入消息内容'); return; }
+    const key = state.chatScope === 'project' ? 'project' : state.chatScope;
+    DRAFTS[key] = '';
+    $('#composerInput').value = '';
+    const msg = document.createElement('div');
+    msg.className = 'msg-user';
+    msg.innerHTML = `<div class="msg-user-bubble">${escapeHtml(val)}</div><div class="msg-meta">你 · 刚刚 · 演示模式</div>`;
+    $('#chatStream').appendChild(msg);
+    $('#chatStream').scrollTop = $('#chatStream').scrollHeight;
+  });
+
+  // 文件筛选
+  $('#fileFilterInput').addEventListener('input', renderFiles);
+
+  // 键盘快捷键：Esc 关闭弹层，H 切换评审浮标
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeModal();
+      closeAllMenus();
+      $('#reviewSheet').classList.add('hidden');
+    } else if ((e.key === 'h' || e.key === 'H') && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+      $('#reviewDock').classList.toggle('is-hidden');
+    }
+  });
+
+  /* ========================================================================
+     URL 参数支持（用于干净截图与直达任意状态，纯本地解析）
+     ======================================================================== */
+  function applyParams() {
+    const p = new URLSearchParams(window.location.search);
+    if (p.get('theme') === 'dark') setTheme('dark');
+    if (p.get('clean') === '1') $('#reviewDock').classList.add('is-hidden');
+    const view = p.get('view') || 'board';
+    if (p.get('topic')) state.mobileTopic = p.get('topic');
+    setView(view);
+    const chat = p.get('chat');
+    if (chat) openChat(chat);
+    const modal = p.get('modal');
+    if (modal) openModal(modal);
+    const st = p.get('state');
+    if (view === 'states' && st) {
+      $$('[data-state-tab]').forEach(b => b.classList.toggle('active', b.dataset.stateTab === st));
+      ['login', 'no-project', 'uncertain'].forEach(k => $('#state-' + k).classList.toggle('hidden', k !== st));
+    }
+  }
+
+  renderBoard();
+  renderFiles();
+  renderTerminal();
+  applyParams();
+})();
+</script>
+</body>
+</html>

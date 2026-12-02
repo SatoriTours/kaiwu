@@ -12,8 +12,7 @@ let terminal:Terminal|undefined,fit:FitAddon|undefined,observer:ResizeObserver|u
 const darkMedia=matchMedia('(prefers-color-scheme: dark)');
 function applyTheme(){
  if(!terminal)return;
- const dark=document.documentElement.dataset.theme==='dark'||document.documentElement.dataset.theme!=='light'&&darkMedia.matches;
- terminal.options.theme=dark?{background:'#292e35',foreground:'#e7ebf1',cursor:'#e7ebf1',selectionBackground:'#62748c80',black:'#343c46',red:'#efa49a',green:'#a9c5ac',yellow:'#dfca94',blue:'#a6c9ed',magenta:'#d3b6e5',cyan:'#a2d3cf',white:'#e7ebf1',brightBlack:'#a0abb9',brightRed:'#ffb4aa',brightGreen:'#c1dfb8',brightYellow:'#f0dda5',brightBlue:'#c0daf6',brightMagenta:'#e3c9f2',brightCyan:'#c0e9e4',brightWhite:'#fff'}:{background:'#fafbfa',foreground:'#303635',cursor:'#303635',selectionBackground:'#a9c2b280',black:'#303635',red:'#a33f35',green:'#3e6c49',yellow:'#806020',blue:'#356394',magenta:'#805297',cyan:'#2f706a',white:'#626d66',brightBlack:'#6b776f',brightRed:'#b74738',brightGreen:'#497e55',brightYellow:'#8f6c28',brightBlue:'#4478ac',brightMagenta:'#9565ac',brightCyan:'#3e857b',brightWhite:'#303635'};
+ terminal.options.theme={background:'#111821',foreground:'#dbe4ef',cursor:'#2dd4bf',selectionBackground:'rgba(45, 212, 191, 0.28)',black:'#1e293b',red:'#f87171',green:'#4ade80',yellow:'#fbbf24',blue:'#38bdf8',magenta:'#c084fc',cyan:'#2dd4bf',white:'#e2e8f0',brightBlack:'#64748b',brightRed:'#fca5a5',brightGreen:'#86efac',brightYellow:'#fde68a',brightBlue:'#7dd3fc',brightMagenta:'#d8b4fe',brightCyan:'#5eead4',brightWhite:'#f8fafc'};
 }
 let frame=0,generation=0,replaying=false;
 const renderer=ref('默认渲染');

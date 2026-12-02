@@ -807,3 +807,84 @@ test('result-history pure functions handle time, displayText, multiline strippin
  assert.match(historyHeading, /^历史结果 · 10\/18 \d\d:\d\d · 优先展示的显示文本 带换行$/);
  assert.ok(!historyHeading.includes('第 1 轮'));
 });
+
+test('latestDevelopmentRound, developmentResultRounds and livePreviewRoundId isolate ordinary Q&A, interrupted dev rounds, legacy and missing ids', async () => {
+ const {
+  latestDevelopmentRound,
+  developmentResultRounds,
+  livePreviewRoundId,
+ } = await import('../src/result-history.ts');
+ const { taskState } = await import('../src/task-state.ts');
+
+ const task: any = { id: 't1', projectId: 'p1', conversationId: 'c1', executionId: 'e1', status: 'needs_confirmation' };
+ const exec: any = { id: 'e1', projectId: 'p1', taskId: 't1', phase: 'awaiting_review', finishedAt: '2026-10-18T10:00:00Z', tools: [{ id: 'exec-tool', name: 'bash', result: 'ok' }] };
+
+ // 1. Two dev rounds + two ordinary answered Q&A rounds: latest dev & live preview remain bound to dev2.
+ const convMixed: any = {
+  id: 'c1', projectId: 'p1', taskId: 't1', runState: 'idle',
+  rounds: [
+   { id: 'dev1', phase: 'finished' },
+   { id: 'dev2', phase: 'finished', tools: [{ id: 't2', name: 'bash', result: 'ok' }] },
+   { id: 'qa1', phase: 'answered' },
+   { id: 'qa2', phase: 'answered' },
+  ],
+  messages: [],
+ };
+ assert.equal(latestDevelopmentRound(convMixed)?.id, 'dev2');
+ assert.deepEqual(developmentResultRounds(convMixed).map((r) => r.id), ['dev1', 'dev2']);
+ assert.equal(livePreviewRoundId(task, convMixed, exec), 'dev2');
+ // Non-legacy historical round with missing tools must NOT borrow current execution.tools
+ assert.equal(taskState(task, convMixed, exec, 'dev1').returnedTools, 0);
+
+ // 2. Dev round followed by interrupted dev round: older dev2 MUST NOT be elevated to live preview.
+ const convInterrupted: any = {
+  ...convMixed,
+  rounds: [
+   { id: 'dev1', phase: 'finished' },
+   { id: 'dev2', phase: 'finished' },
+   { id: 'dev3', phase: 'interrupted' },
+   { id: 'qa3', phase: 'answered' },
+  ],
+ };
+ assert.equal(latestDevelopmentRound(convInterrupted)?.id, 'dev3');
+ assert.deepEqual(developmentResultRounds(convInterrupted).map((r) => r.id), ['dev1', 'dev2']);
+ assert.equal(livePreviewRoundId(task, convInterrupted, exec), undefined);
+ assert.equal(taskState(task, convInterrupted, { ...exec, phase: 'interrupted' }).confirmRoundId, undefined);
+
+ // 3. Missing round.id never steals live preview or enters result list.
+ const convMissingId: any = {
+  ...convMixed,
+  rounds: [{ id: 'dev1', phase: 'finished' }, { id: '', phase: 'finished' }],
+ };
+ assert.deepEqual(developmentResultRounds(convMissingId).map((r) => r.id), ['dev1']);
+ assert.equal(livePreviewRoundId(task, convMissingId, exec), undefined);
+
+ // 4. Legal legacy path (rounds empty + finishedAt) works; identity mismatch is rejected.
+ const convLegacy: any = { id: 'c1', projectId: 'p1', taskId: 't1', runState: 'idle', rounds: [], messages: [] };
+ assert.equal(livePreviewRoundId(task, convLegacy, exec), 'legacy:e1:2026-10-18T10:00:00Z');
+ assert.equal(livePreviewRoundId({ ...task, executionId: 'other' }, convLegacy, exec), undefined);
+ assert.equal(livePreviewRoundId(task, { ...convLegacy, taskId: 't2' }, exec), undefined);
+ assert.equal(livePreviewRoundId(task, convLegacy, { ...exec, phase: 'running' }), undefined);
+});
+
+test('formatDurationSeconds formats exact durations without rounding up and classifyDeliveryPolicyResponse fails closed', async () => {
+ const {
+  formatDurationSeconds,
+  classifyDeliveryPolicyResponse,
+ } = await import('../src/delivery-settings.ts');
+
+ assert.equal(formatDurationSeconds(420), '420 秒 (7 分钟)');
+ assert.equal(formatDurationSeconds(2400), '2400 秒 (40 分钟)');
+ assert.equal(formatDurationSeconds(5400), '5400 秒 (1 小时 30 分钟)');
+ assert.equal(formatDurationSeconds(3600), '3600 秒 (1 小时)');
+ assert.equal(formatDurationSeconds(90), '90 秒 (1 分钟 30 秒)');
+ assert.equal(formatDurationSeconds(45), '45 秒');
+ assert.equal(formatDurationSeconds(0), '未配置');
+
+ assert.equal(classifyDeliveryPolicyResponse(undefined).status, 'unknown');
+ assert.equal(classifyDeliveryPolicyResponse({}).status, 'unknown');
+ assert.equal(classifyDeliveryPolicyResponse({ policy: { projectId: 'p1' } as any }).status, 'unknown');
+ assert.equal(classifyDeliveryPolicyResponse({ policy: { enabled: 'true' } as any }).status, 'unknown');
+ assert.equal(classifyDeliveryPolicyResponse({ policy: { enabled: false } }).status, 'draft');
+ assert.equal(classifyDeliveryPolicyResponse({ policy: { enabled: true } }).status, 'enabled_readonly');
+});

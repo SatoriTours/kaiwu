@@ -161,6 +161,7 @@ export interface PolicyDraft {
     argv: string[];
     dir: string;
     timeoutSeconds: number;
+    definitionPaths?: string[];
   }>;
   taskWorkflows: Array<{
     id: number;

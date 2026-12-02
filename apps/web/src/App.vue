@@ -21,6 +21,7 @@ import CompleteTaskDialog from './CompleteTaskDialog.vue';
 import {createCompletionIntent,type CompletionIntent} from './task-completion.ts';
 import ChatDrawer from "./ChatDrawer.vue";
 import ResultPreview from "./ResultPreview.vue";
+import { livePreviewRoundId, developmentResultRounds } from "./result-history.ts";
 import {safePreviewURL, preserveArtifactLinks, isWebPreviewable, isManifestApproved, recordManifestApproval, clearManifestApprovals} from "./preview.ts";
 import {
   createPreviewIntent,
@@ -209,6 +210,15 @@ let ws: SocketClient | undefined,
   authEpoch = 0;
 let streamID="";
 const width = ref(innerWidth);
+const chatModal = computed(() => width.value < 1024 || mainView.value !== "board" || !!resultTarget.value);
+const chatTrigger = ref<HTMLElement | null>(null);
+function captureChatTrigger(fallback?: HTMLElement | null) {
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const candidate = fallback ?? active;
+  if (candidate && candidate !== document.body && candidate !== document.documentElement && !candidate.closest(".chat-drawer")) {
+    chatTrigger.value = candidate;
+  }
+}
 const operations = reactive(
   new Map<string, { id: string; signature: string; draftRevision?: number }>(),
 );
@@ -223,6 +233,16 @@ function readLocation() {
 }
 function navigate(task?: Task) {
   if (!project.value) return;
+  const fallbackTrigger = task
+    ? document.querySelector<HTMLElement>(`.task-card[data-taskid="${task.id}"] .task-select`)
+    : document.querySelector<HTMLElement>(".project-chat-top");
+  captureChatTrigger(
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement !== document.body &&
+    !document.activeElement.closest(".chat-drawer")
+      ? document.activeElement
+      : fallbackTrigger,
+  );
   unread[task?.conversationId ?? project.value.conversationId] = 0;
   taskID.value = task?.id ?? "";
   selectConversation(
@@ -1319,13 +1339,22 @@ function closeResult(keepBlockedNotice = false){
   previewError.value='';
   if (!keepBlockedNotice) previewBlockedURL.value='';
 }
+const currentExecution = computed(() =>
+  task.value?.executionId ? state.value?.executions?.[task.value.executionId] : undefined
+);
+const currentLivePreviewRoundId = computed(() =>
+  livePreviewRoundId(task.value, conversation.value, currentExecution.value)
+);
 watch([projectID,taskID,()=>conversation.value?.rounds?.at(-1)?.id],(next,previous)=>{
- // Any selection change, task switch or new latest round invalidates the live
- // preview intent — even with no result panel open, and even if the values later
- // look identical again (A → B → A must never revive a late receipt).
  // Confirming a legacy result may materialize the same bound round, not a new intent.
  const legacyAcknowledged = mergeSaving.value && !previous[2] && next[2] === mergeRequest?.roundId && next[0] === previous[0] && next[1] === previous[1];
  if (!legacyAcknowledged) closeMerge();
+},{flush:'sync'});
+watch([projectID,taskID,currentLivePreviewRoundId],(next,previous)=>{
+ // Any selection change, task switch or live development result change invalidates the live
+ // preview intent — even with no result panel open, and even if the values later
+ // look identical again (A → B → A must never revive a late receipt).
+ // Ordinary answered Q&A rounds do NOT alter currentLivePreviewRoundId.
  invalidatePreview(next[1]!==previous[1]||next[0]!==previous[0]?'task':'round');
  if(resultTarget.value&&(resultTarget.value.taskId!==taskID.value||resultTarget.value.projectId!==projectID.value||(next[2]!==previous[2]&&next[2]!==resultTarget.value.roundId)))closeResult();
  if(previewBlockedURL.value&&(taskID.value!==previous[1]||projectID.value!==previous[0]||next[2]!==previous[2]))previewBlockedURL.value='';
@@ -1358,7 +1387,7 @@ const previewIntent = createPreviewIntent({
 const previewBlockedURL = ref<string>("");
 function currentPreviewScope(): PreviewScope | undefined {
   const selected = task.value;
-  const roundId = conversation.value?.rounds?.at(-1)?.id;
+  const roundId = currentLivePreviewRoundId.value;
   if (!selected || !roundId) return;
   return { projectId: selected.projectId, taskId: selected.id, roundId };
 }
@@ -1380,9 +1409,9 @@ async function runPreviewFlow(
 ) {
   if (!target) return;
   const scope: PreviewScope = { ...target };
-  // A historical round only ever shows the stored record: the current worktree
-  // can no longer reproduce it, so no Status/Open/Start is issued at all.
-  const isHistorical = target.roundId !== conversation.value?.rounds?.at(-1)?.id;
+  // A historical, interrupted, or non-live round only ever shows the stored record:
+  // the current worktree can no longer reproduce it, so no Status/Open/Start is issued at all.
+  const isHistorical = !currentLivePreviewRoundId.value || target.roundId !== currentLivePreviewRoundId.value;
   if (isHistorical) {
     invalidatePreview('historical');
     closeResult();
@@ -1598,17 +1627,29 @@ async function openResult(roundID: string) {
   if (!selected) return;
   await runPreviewFlow({ projectId: selected.projectId, taskId: selected.id, roundId: roundID }, false);
 }
+async function selectResultRound(roundID: string) {
+  const target = resultTarget.value;
+  if (!target || !roundID || target.roundId === roundID) return;
+  const liveId = currentLivePreviewRoundId.value;
+  const allowed = (!!liveId && roundID === liveId) || developmentResultRounds(conversation.value).some(r => r.id === roundID);
+  if (!allowed) return;
+  const isLive = !!liveId && roundID === liveId;
+  closeResult();
+  resultTarget.value = { ...target, roundId: roundID };
+  // Historical rounds stay strictly read-only: never poll or attach current workspace preview.
+  if (isLive) await loadTaskPreview('status', false);
+}
 async function openArtifacts(roundID: string) {
   const selected = task.value;
   if (!selected) return;
-  if (roundID !== conversation.value?.rounds?.at(-1)?.id) { await openResult(roundID); return; }
+  if (!currentLivePreviewRoundId.value || roundID !== currentLivePreviewRoundId.value) { await openResult(roundID); return; }
   closeResult();
   resultTarget.value = { projectId: selected.projectId, taskId: selected.id, roundId: roundID };
   chatVisible.value = false;
   await loadTaskPreview('status', true); // an explicit read-only gesture, never Start
 }
 function isCurrentPreviewTarget(target:{projectId:string;taskId:string;roundId:string}|undefined){
- return !!target&&!!task.value&&!!conversation.value&&target.projectId===task.value.projectId&&target.taskId===task.value.id&&target.roundId===conversation.value.rounds?.at(-1)?.id;
+ return !!target&&!!task.value&&!!conversation.value&&!!currentLivePreviewRoundId.value&&target.projectId===task.value.projectId&&target.taskId===task.value.id&&target.roundId===currentLivePreviewRoundId.value;
 }
 async function loadTaskPreview(action:'status'|'start'|'stop'='status',forceOpen=false){
  const target=resultTarget.value;
@@ -1711,7 +1752,13 @@ onBeforeUnmount(() => {
     <ThemePicker class="login-theme-picker" />
     <div class="entry">
       <div class="brand" aria-label="开悟">
-        <span class="mark" aria-hidden="true">悟</span>
+        <span class="mark" aria-hidden="true">
+          <svg class="brand-svg" width="28" height="28" viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="2" width="20" height="20" rx="5.5" fill="currentColor" opacity="0.94" />
+            <path d="M8 7.2v9.6M15.8 7.5L10.6 12l5.2 4.5" stroke="var(--bg-canvas, #ffffff)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="16.4" cy="7.4" r="1.9" fill="#14B8A6" />
+          </svg>
+        </span>
         <span class="brand-name">开悟</span>
       </div>
       <section class="card" aria-labelledby="heading">
@@ -1771,7 +1818,7 @@ onBeforeUnmount(() => {
   </main>
   <template v-else
     ><header class="top" :class="{'terminal-top':mainView==='terminal'&&project&&!resultTarget}">
-      <span class="logo">悟</span><span class="brand">开悟</span
+      <span class="logo" aria-hidden="true"><svg class="brand-svg" width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="20" height="20" rx="5.5" fill="currentColor" opacity="0.94"/><path d="M8 7.2v9.6M15.8 7.5L10.6 12l5.2 4.5" stroke="var(--bg-canvas, #ffffff)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16.4" cy="7.4" r="1.9" fill="#14B8A6"/></svg></span><span class="brand">开悟</span
       ><span class="slash">/</span
       ><ProjectMenu
         :projects="Object.values(state?.projects ?? {})"
@@ -1799,8 +1846,8 @@ onBeforeUnmount(() => {
         </button>
       </nav>
       <div v-if="project&&mainView==='terminal'&&!resultTarget" id="terminal-toolbar-host"></div>
-      <button v-if="project" class="project-chat-top" aria-label="项目对话" title="项目对话" @click="navigate()">◌<span> 项目对话</span></button>
-      <div class="compact-global-actions"><ThemePicker /><button class="pi-settings-entry" aria-label="设置" title="设置" @click="piSettingsOpen=true;settingsOpen=false">⚙</button><button class="settings-toggle" aria-label="全局设置" :aria-expanded="settingsOpen" @click="settingsOpen=!settingsOpen">⋯</button>
+      <button v-if="project" class="project-chat-top" :class="{ active: chatVisible && !taskID }" aria-label="项目对话" title="项目对话" @click="navigate()"><svg class="top-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="project-chat-label">项目对话</span><span class="chat-dot" aria-hidden="true"></span></button>
+      <div class="compact-global-actions"><ThemePicker /><button class="pi-settings-entry" aria-label="设置" title="设置" @click="piSettingsOpen=true;settingsOpen=false"><svg class="top-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></button><button class="settings-toggle" aria-label="全局设置" :aria-expanded="settingsOpen" @click="settingsOpen=!settingsOpen"><svg class="top-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/></svg></button>
       <div class="global-actions" :class="{'settings-open':settingsOpen}" role="group" aria-label="全局操作">
         <button v-if="project&&mainView==='terminal'" class="terminal-mobile-chat" @click="navigate();settingsOpen=false">项目对话</button>
         <VersionBadge />
@@ -1813,17 +1860,19 @@ onBeforeUnmount(() => {
       </div>
     </header>
     <div v-if="error || operations.size" class="global-error" role="alert">
-      {{ error || "正在确认操作结果"
-      }}<button
+      <span class="global-error-text">{{ error || "正在确认操作结果" }}</span><div class="global-error-actions"><button
         v-if="operations.size"
         :disabled="!online"
         @click="reconcile(true)"
       >
         确认上一操作</button
-      ><button @click="error = ''">关闭提示</button>
+      ><button @click="error = ''">关闭提示</button></div>
     </div>
-    <div v-if="!project" class="entry">
-      <div>
+    <div v-if="!project" class="entry no-project-entry">
+      <div class="no-project-card">
+        <div class="no-project-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        </div>
         <h1>从你的第一个项目开始</h1>
         <p>{{ managedProjectsAvailable ? '填写名称，开悟会管理项目代码、会话与成果。' : '添加服务器上的项目目录，也可初始化新 Git 项目。' }}</p>
         <button class="primary" @click="open('project')">＋ 添加项目</button>
@@ -1832,13 +1881,13 @@ onBeforeUnmount(() => {
     <template v-else
       ><nav class="mobile-switch" aria-label="看板与聊天">
         <button :aria-pressed="!chatVisible" @click="chatVisible = false">
-          ▦ 看板</button
+          <svg class="mobile-switch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>看板</button
         ><button :aria-pressed="chatVisible" @click="chatVisible = true">
-          ◌ 聊天
+          <svg class="mobile-switch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>聊天
         </button>
       </nav>
       <div class="app" :class="{ 'chat-visible': chatVisible, 'result-visible': !!resultTarget }">
-        <ResultPreview v-if="resultTarget&&task&&conversation" :task="task" :conversation="conversation" :execution="task.executionId?state?.executions?.[task.executionId]:undefined" :round-id="resultTarget.roundId" :preview="taskPreview" :preview-blocked-url="previewBlockedURL" :busy="previewBusy" :error="previewError" :online="online" @back="closeResult();chatVisible=false" @chat="resultChat" @refresh="loadTaskPreview('status',true)" @start="resultTarget && runPreviewFlow(resultTarget, true)" @stop="loadTaskPreview('stop')" @revise="reviseResult" @instructions="previewInstructions"/>
+        <ResultPreview v-if="resultTarget&&task&&conversation" :task="task" :conversation="conversation" :execution="task.executionId?state?.executions?.[task.executionId]:undefined" :round-id="resultTarget.roundId" :preview="taskPreview" :preview-blocked-url="previewBlockedURL" :busy="previewBusy" :error="previewError" :online="online" @back="closeResult();chatVisible=false" @chat="resultChat" @refresh="loadTaskPreview('status',true)" @start="resultTarget && runPreviewFlow(resultTarget, true)" @stop="loadTaskPreview('stop')" @revise="reviseResult" @instructions="previewInstructions" @select-round="selectResultRound"/>
         <ProjectTools v-else-if="mainView!=='board'" :key="projectID" :view="mainView" :project="project" :tasks="tasks" :executions="state?.executions??{}" :conversation-id="local.current" :online="online" @attach="addDraftAttachments(local,$event.conversationId,[$event.attachment]);chatVisible=true" />
         <KanbanBoard v-else
           :subagents="state?.subagents"
@@ -1865,7 +1914,7 @@ onBeforeUnmount(() => {
           @add-topic="open('topic')"
           @add-task="open('task', $event)"
           @delete-topic="open('delete', $event.id)"
-        /><ChatDrawer :open="chatVisible" @close="chatVisible = false"><ChatPanel
+        /><ChatDrawer :open="chatVisible" :modal="chatModal" :trigger="chatTrigger" @close="chatVisible = false"><ChatPanel
           v-if="conversation"
           :key="'chat-panel'"
           ref="chatPanel"
@@ -1910,6 +1959,7 @@ onBeforeUnmount(() => {
           @resume="resume"
           @start="task && start(task)"
           @merge="task && openMerge(task)"
+          @complete="task && requestCompletion(task)"
           :tasks="tasks"
           @files="openArtifacts"
           @preview-result="openResult"

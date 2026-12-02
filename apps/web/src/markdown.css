@@ -2,10 +2,11 @@
   min-width: 0;
 }
 .markdown-body {
-  font-size: 13px;
-  line-height: 1.8;
+  font-size: 14px;
+  line-height: 1.68;
   white-space: normal;
   overflow-wrap: anywhere;
+  color: var(--ink-secondary);
 }
 .markdown-body > :first-child {
   margin-top: 0;
@@ -25,21 +26,22 @@
 .markdown-body h4,
 .markdown-body h5,
 .markdown-body h6 {
-  margin: 18px 0 8px;
-  line-height: 1.5;
-  font-weight: 600;
+  margin: 16px 0 8px;
+  line-height: 1.45;
+  font-weight: 650;
+  color: var(--ink-primary);
 }
 .markdown-body h1 {
   font-size: 17px;
 }
 .markdown-body h2 {
-  font-size: 15px;
+  font-size: 15.5px;
 }
 .markdown-body h3,
 .markdown-body h4,
 .markdown-body h5,
 .markdown-body h6 {
-  font-size: 13px;
+  font-size: 14px;
 }
 .markdown-body ul,
 .markdown-body ol {
@@ -57,64 +59,64 @@
 }
 .markdown-body strong {
   font-weight: 600;
+  color: var(--ink-primary);
 }
 .markdown-body blockquote {
   padding-left: 12px;
-  border-left: 3px solid var(--theme-border, #d9e3dd);
-  color: var(--theme-muted, #718078);
+  border-left: 3px solid var(--line-column);
+  color: var(--ink-muted);
 }
 .markdown-body a {
-  color: var(--theme-accent, #477664);
+  color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 .markdown-body code {
-  font:
-    12px/1.7 ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    monospace;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
 }
 .markdown-body :not(pre) > code {
-  padding: 2px 4px;
+  padding: 1px 5px;
   border-radius: 4px;
-  background: var(--theme-inset, #eef1ef);
-  color: var(--theme-text, #435d50);
+  background: var(--bg-code);
+  color: var(--ink-primary);
 }
 .markdown-body input[type="checkbox"] {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   margin: 0 5px 0 0;
   vertical-align: -1px;
-  accent-color: var(--theme-text, #577562);
+  accent-color: var(--accent);
 }
 .markdown-body hr {
   margin: 16px 0;
   border: 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line-hairline);
 }
 .markdown-table {
   max-width: 100%;
   overflow-x: auto;
   margin: 12px 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: 1px solid var(--line-hairline);
+  border-radius: 8px;
 }
 .markdown-body table {
   border-collapse: collapse;
   min-width: 100%;
-  font-size: 12px;
+  font-size: 13px;
 }
 .markdown-body th,
 .markdown-body td {
-  padding: 6px 9px;
-  border-bottom: 1px solid var(--border);
-  border-right: 1px solid var(--border);
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line-hairline);
+  border-right: 1px solid var(--line-hairline);
   white-space: nowrap;
 }
 .markdown-body th {
-  background: var(--theme-inset, #f5f7f5);
-  font-weight: 500;
+  background: var(--bg-tray);
+  color: var(--ink-primary);
+  font-weight: 600;
 }
 .markdown-body tr:last-child td {
   border-bottom: 0;
@@ -126,10 +128,10 @@
 .code-block {
   min-width: 0;
   max-width: 100%;
-  margin: 12px 0;
-  border: 1px solid var(--theme-border, #e4e9e5);
-  border-radius: 7px;
-  background: var(--theme-canvas, #f6f8f6);
+  margin: 10px 0;
+  border: 1px solid var(--line-hairline);
+  border-radius: 8px;
+  background: var(--bg-code);
   overflow: hidden;
 }
 .code-toolbar {
@@ -137,11 +139,11 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  min-height: 29px;
+  min-height: 30px;
   padding: 0 8px 0 11px;
-  border-bottom: 1px solid var(--theme-border, #e7ece7);
-  font-size: 10px;
-  color: var(--theme-muted, #839086);
+  border-bottom: 1px solid var(--line-hairline);
+  font-size: 12px;
+  color: var(--ink-muted);
 }
 .code-toolbar > span {
   min-width: 0;
@@ -152,18 +154,20 @@
 .code-toolbar .copy-code {
   flex-shrink: 0;
   min-height: 24px;
-  padding: 2px 5px;
+  padding: 2px 6px;
   border: 0;
+  border-radius: 4px;
   background: transparent;
-  color: var(--theme-muted, #708376);
-  font-size: 10px;
+  color: var(--ink-muted);
+  font-size: 12px;
 }
 .code-toolbar .copy-code:hover {
-  background: var(--theme-inset, #e8eee9);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
 }
 .markdown-body pre {
   margin: 0;
-  padding: 10px 11px;
+  padding: 9px 11px;
   max-height: 380px;
   overflow: auto;
   white-space: pre;
@@ -173,39 +177,39 @@
 .markdown-body pre code {
   display: block;
   padding: 0;
-  color: var(--theme-text, #394b41);
+  color: var(--ink-primary);
 }
 .hljs-comment,
 .hljs-quote {
-  color: var(--theme-muted, #8c978e);
+  color: var(--ink-muted);
 }
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-literal {
-  color: var(--theme-purple, #895c91);
+  color: var(--theme-purple);
 }
 .hljs-string,
 .hljs-regexp,
 .hljs-addition {
-  color: var(--theme-accent, #4b7a5b);
+  color: var(--accent);
 }
 .hljs-number,
 .hljs-symbol,
 .hljs-bullet {
-  color: var(--theme-warning, #a77547);
+  color: var(--st-wait-text);
 }
 .hljs-title,
 .hljs-section,
 .hljs-attr,
 .hljs-selector-class {
-  color: var(--theme-blue, #4d7394);
+  color: var(--st-run-text);
 }
 .hljs-type,
 .hljs-built_in {
-  color: var(--theme-teal, #467f7f);
+  color: var(--theme-teal);
 }
 .hljs-deletion {
-  color: var(--theme-danger, #aa6060);
+  color: var(--st-fail-text);
 }
 .visually-hidden {
   position: absolute;
@@ -220,14 +224,14 @@
 }
 .copy-error {
   display: block;
-  color: var(--theme-danger, #aa6060);
-  font-size: 11px;
+  color: var(--st-fail-text);
+  font-size: 12px;
 }
 .draft-preview {
-  min-height: 80px;
+  min-height: 68px;
   max-height: 180px;
   overflow: auto;
-  padding: 1px 0;
+  padding: 2px 0;
   scrollbar-width: thin;
 }
 .draft-preview:focus {
@@ -237,26 +241,27 @@
   margin: 6px 0;
 }
 .draft-preview .markdown-body {
-  font-size: 12px;
+  font-size: 14px;
 }
 .draft-preview-empty {
-  color: var(--theme-muted, #a2aaa5);
-  font-size: 12px;
+  color: var(--ink-faint);
+  font-size: 13px;
 }
 .preview-toggle {
   flex-shrink: 0;
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  min-height: 24px;
+  width: 28px;
+  min-height: 28px;
   padding: 3px;
   border: 0;
+  border-radius: 6px;
   background: transparent;
-  color: var(--theme-muted, #87968d);
+  color: var(--ink-muted);
 }
 .preview-toggle[aria-pressed="true"] {
-  background: var(--theme-inset, #edf2ee);
-  color: var(--theme-text, #4b705a);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .preview-toggle svg {
   width: 15px;

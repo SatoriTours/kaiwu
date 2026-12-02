@@ -128,29 +128,30 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
 </template>
 
 <style scoped>
-.project-menu { position: relative; min-width: 0; max-width: 240px; }
-.project-menu svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.project-trigger { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; font-size: 12px; text-align: left; }
-.project-trigger:hover, .project-trigger[aria-expanded=true] { background: var(--theme-inset, #f0f3f0); }
-.project-trigger-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.project-trigger .project-chevron { width: 13px; height: 13px; color: var(--theme-muted, #8a938e); margin-left: auto; transition: transform .15s; }
+.project-menu { position: relative; min-width: 0; max-width: 220px; }
+.project-menu svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.project-trigger { display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; min-height: 30px; padding: 0 8px 0 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink-primary, var(--ink)); font-size: 13.5px; text-align: left; }
+.project-trigger:hover, .project-trigger[aria-expanded=true] { background: var(--bg-subtle, var(--theme-inset)); }
+.project-trigger-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.project-trigger > svg:first-child { color: var(--ink-muted, var(--muted)); }
+.project-trigger .project-chevron { width: 14px; height: 14px; color: var(--ink-muted, var(--muted)); margin-left: auto; transition: transform .15s; }
 .project-chevron.expanded { transform: rotate(180deg); }
-.project-dropdown { position: absolute; z-index: 60; top: calc(100% + 9px); left: 0; width: min(290px, calc(100vw - 64px)); max-height: calc(100dvh - 72px); overflow: auto; padding: 6px; background: var(--theme-surface, #fff); border: 1px solid var(--theme-border, #e4e9e5); border-radius: 10px; box-shadow: 0 10px 32px var(--theme-shadow, #25392c12), 0 2px 6px var(--theme-shadow, #25392c08); }
-.project-menu-caption { padding: 6px 9px 7px; color: var(--theme-muted, #8a928d); font-size: 11px; }
+.project-dropdown { position: absolute; z-index: 80; top: calc(100% + 6px); left: 0; width: min(280px, calc(100vw - 48px)); max-height: calc(100dvh - 72px); overflow: auto; padding: 5px; background: var(--bg-card, var(--theme-surface)); border: 1px solid var(--line-hairline, var(--border)); border-radius: 8px; box-shadow: var(--shadow-popover); }
+.project-menu-caption { padding: 6px 10px 4px; color: var(--ink-muted, var(--muted)); font-size: 12px; font-weight: 550; }
 .project-options { max-height: min(280px, 40dvh); overflow: auto; scrollbar-width: thin; }
-.project-dropdown button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 8px 9px; border: 0; border-radius: 6px; background: transparent; text-align: left; font-size: 12px; line-height: 1.5; }
+.project-dropdown button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-primary, var(--ink)); text-align: left; font-size: 13.5px; line-height: 1.45; }
 .project-dropdown button > span { min-width: 0; overflow-wrap: anywhere; }
-.project-dropdown button > svg { color: var(--theme-muted, #7e8b82); }
-.project-dropdown button[aria-checked=true] { color: var(--theme-text, #3e604b); background: var(--theme-inset, #edf3ee); }
-.project-dropdown button:hover { background: var(--theme-inset, #f2f5f2); }
-.project-dropdown button:focus-visible { outline: 2px solid var(--theme-focus, #849e90); outline-offset: -2px; background: var(--theme-inset, #f2f5f2); }
-.project-dropdown button > .project-check { margin-left: auto; color: var(--theme-text, #507363); width: 15px; }
-.project-menu-divider { height: 1px; margin: 5px 3px; background: var(--theme-inset, #edf0ed); }
-.project-menu-empty { padding: 4px 9px 8px; margin: 0; color: var(--muted); font-size: 12px; }
+.project-dropdown button > svg { color: var(--ink-muted, var(--muted)); }
+.project-dropdown button[aria-checked=true] { color: var(--accent, var(--theme-accent)); background: var(--accent-soft, var(--theme-inset)); font-weight: 600; }
+.project-dropdown button:hover { background: var(--bg-subtle, var(--theme-inset)); }
+.project-dropdown button:focus-visible { outline: 2px solid var(--theme-focus, #0d9488); outline-offset: -2px; background: var(--bg-subtle, var(--theme-inset)); }
+.project-dropdown button > .project-check { margin-left: auto; color: var(--accent, var(--theme-accent)); width: 15px; }
+.project-menu-divider { height: 1px; margin: 4px 6px; background: var(--line-hairline, var(--border)); }
+.project-menu-empty { padding: 6px 10px 8px; margin: 0; color: var(--ink-muted, var(--muted)); font-size: 12.5px; }
 @media (max-width: 599px) {
   .project-menu { flex: 1; }
-  .project-trigger { min-height: 32px; padding: 4px 6px; gap: 6px; }
-  .project-dropdown button { min-height: 42px; }
+  .project-trigger { min-height: 44px; height: 44px; padding: 0 6px; gap: 6px; }
+  .project-dropdown button { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .project-chevron { transition: none; } }
 </style>

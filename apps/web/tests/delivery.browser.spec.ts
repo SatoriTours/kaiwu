@@ -48,10 +48,20 @@ test.describe('真实 Go 服务的自动交付界面',()=>{
   await clickInView(page, page.getByRole('button',{ includeHidden: true,name:'当前项目',exact:true}));await clickInView(page, page.getByRole('menuitem',{ includeHidden: true,name:/交付设置/}));
   const dialog=page.getByRole('dialog',{name:/自动交付/});await expect(dialog).toBeVisible();
 
-  // 1. 验证首屏：暂未开放自动交付提示与禁用“启用自动交付”按钮
+  // 1. 验证首屏：开窗即辨明“未启用 · 仅保存草稿”、暂未开放自动交付提示与禁用“启用自动交付”按钮
+  await expect(dialog.locator('.delivery-policy-state')).toHaveText(/未启用.*仅保存草稿/);
   await expect(dialog).toContainText('当前版本暂未开放自动交付');
   const activateBtn = dialog.getByRole('button',{name:'启用自动交付',exact:true});
   await expect(activateBtn).toBeDisabled();
+  if (process.env.KAIWU_DELIVERY_ARTIFACTS) {
+    const dir = resolve(process.env.KAIWU_DELIVERY_ARTIFACTS);
+    mkdirSync(dir, { recursive: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.screenshot({ path: resolve(dir, 'delivery-overview-light-1440.png'), fullPage: true, animations: 'disabled' });
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await page.screenshot({ path: resolve(dir, 'delivery-overview-dark-1440.png'), fullPage: true, animations: 'disabled' });
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  }
 
   // 2. 验证概览精简：无旧四步流程图，包含简短用途说明
   await expect(dialog).toContainText('代码交付设置，不是网站部署');
@@ -71,7 +81,9 @@ test.describe('真实 Go 服务的自动交付界面',()=>{
   await dialog.getByLabel('GitHub 仓库规范地址').fill('https://github.com/owner/repo.git');
   await dialog.getByLabel('目标主分支').fill('main');
 
-  // 下一步：通过标准
+  // 下一步：通过标准（验证 V3 令牌主按钮色，不使用旧 #2d453b）
+  const nextBtnBg = await dialog.getByTestId('wizard-next').evaluate(el => getComputedStyle(el).backgroundColor);
+  expect(nextBtnBg).not.toBe('rgb(45, 69, 59)');
   await clickInView(page, dialog.getByTestId('wizard-next'));
   await expect(dialog.getByText('本地检查命令')).toBeVisible();
   // 添加或修改本地检查
@@ -87,6 +99,9 @@ test.describe('真实 Go 服务的自动交付界面',()=>{
    await definitions.scrollIntoViewIfNeeded();
    await expect(definitions).toBeVisible();
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+   if (width === 360) {
+     expect((await dialog.getByTestId('save-draft').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+   }
    await page.screenshot({path:testInfo.outputPath('check-definitions-'+width+'.png'),fullPage:true});
   }
   await page.setViewportSize({width:1440,height:900});
@@ -105,6 +120,14 @@ test.describe('真实 Go 服务的自动交付界面',()=>{
   // 验证授权风险提示包含任务/主分支推送
   await expect(dialog.locator('.auth-summary-card')).toContainText('任务分支或主分支推送均可能触发已有自动化构建或发包');
   await expect(dialog.locator('#authRepairTimes')).toHaveText('3');
+  if (process.env.KAIWU_DELIVERY_ARTIFACTS) {
+    const dir = resolve(process.env.KAIWU_DELIVERY_ARTIFACTS);
+    mkdirSync(dir, { recursive: true });
+    await page.screenshot({ path: resolve(dir, 'delivery-wizard-step3-light-1440.png'), fullPage: true });
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.screenshot({ path: resolve(dir, 'delivery-wizard-step3-light-360.png'), fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
 
   // 完成调整返回概览
   await clickInView(page, dialog.getByTestId('wizard-finish'));
@@ -221,13 +244,23 @@ test.describe('真实 Go 服务的自动交付界面',()=>{
  });
 
  test('1440/768/360px 紧凑状态与详情收起、键盘菜单、下一轮模型',async({page})=>{
-  await configure(page,true);const task=await addTask(page,'响应式验收 '+randomUUID().slice(0,6));await startTask(page,task);await phase(page,task,'awaiting_acceptance');
+  await configure(page,true);
+  // 已启用策略打开设置弹窗应一眼辨明“已启用 · 只读”，且禁用保存草稿与启用按钮
+  await clickInView(page, page.getByRole('button',{ includeHidden: true,name:'当前项目',exact:true}));
+  await clickInView(page, page.getByRole('menuitem',{ includeHidden: true,name:/交付设置/}));
+  const roDialog=page.getByRole('dialog',{name:/自动交付/});
+  await expect(roDialog.locator('.delivery-policy-state')).toHaveText(/已启用.*只读/);
+  await expect(roDialog.getByTestId('save-draft')).toBeDisabled();
+  await expect(roDialog.getByTestId('activate-delivery')).toBeDisabled();
+  await clickInView(page, roDialog.getByRole('button',{ includeHidden: true,name:'取消'}));
+  await expect(roDialog).not.toBeVisible();
+  const task=await addTask(page,'响应式验收 '+randomUUID().slice(0,6));await startTask(page,task);await phase(page,task,'awaiting_acceptance');
   for(const width of [1440,768,360]){
    await page.setViewportSize({width,height:900});
    if(width<1024 && !await page.locator('#chat').isVisible())await clickInView(page, page.locator('.task-card[data-taskid="'+task.id+'"]'));
    await expect(page.locator('.delivery-status-panel')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
    expect(await page.locator('.delivery-status-panel details[open]').count()).toBe(0);
-   if(width===1440||width===360){const dir=resolve('../../docs/design/web-service');mkdirSync(dir,{recursive:true});await page.screenshot({path:resolve(dir,width===1440?'automated-delivery-desktop.png':'automated-delivery-mobile.png'),fullPage:true})}
+   if((width===1440||width===360)&&process.env.KAIWU_DELIVERY_ARTIFACTS){const dir=resolve(process.env.KAIWU_DELIVERY_ARTIFACTS);mkdirSync(dir,{recursive:true});await page.screenshot({path:resolve(dir,width===1440?'automated-delivery-desktop.png':'automated-delivery-mobile.png'),fullPage:true})}
   }
   await page.setViewportSize({width:1440,height:900});await clickInView(page, page.getByRole('button',{ includeHidden: true,name:'选择会话模型',exact:true}));
   const dialog=page.locator('dialog:not(.chat-drawer)[open]');

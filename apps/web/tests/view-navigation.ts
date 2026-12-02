@@ -11,7 +11,7 @@ export async function openChat(page: Page) {
   // A closing dialog remains painted briefly during its exit transition, but is no longer open.
   if (await page.locator('.chat-drawer[open]').count()) return;
   const resultChat = page.getByRole('button', { name: '返回任务对话', exact: true });
-  const mobile = page.getByRole('button', { name: '◌ 聊天', exact: true });
+  const mobile = page.locator('.mobile-switch button', { hasText: '聊天' });
   if (await resultChat.isVisible()) await resultChat.click();
   else if (await mobile.isVisible()) await mobile.click();
   else {

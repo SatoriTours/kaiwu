@@ -17,5 +17,5 @@ const dialog=ref<HTMLDialogElement>();onMounted(()=>dialog.value?.showModal());o
  </dialog>
 </template>
 <style scoped>
-.complete-task-dialog{width:min(400px,calc(100vw - 32px))}.complete-task-dialog p{font-size:12px;line-height:1.9;margin:12px 0;color:var(--muted);overflow-wrap:anywhere}.complete-task-dialog .complete-task-name{color:var(--ink);font-size:13px}.complete-task-dialog .complete-task-warning{color:var(--theme-warning,#947d50)}
+.complete-task-dialog{width:min(420px,calc(100vw - 32px))}.complete-task-dialog p{font-size:13px;line-height:1.65;margin:12px 0;color:var(--ink-muted);overflow-wrap:anywhere}.complete-task-dialog .complete-task-name{color:var(--ink-primary);font-size:14px;font-weight:600}.complete-task-dialog .complete-task-warning{color:var(--st-wait-text)}
 </style>

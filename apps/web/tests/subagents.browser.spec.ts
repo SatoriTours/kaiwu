@@ -13,7 +13,7 @@ async function setup(page:Page){
  await expect(task).toBeVisible();
  return {task,st};
 }
-async function shot(page:Page,name:string){const dir=process.env.KAIWU_SUBAGENT_ARTIFACTS;if(dir){mkdirSync(dir,{recursive:true});await page.screenshot({path:join(dir,name+'.png'),fullPage:true})}}
+async function shot(page:Page,name:string){const dir=process.env.KAIWU_SUBAGENT_ARTIFACTS;if(dir){mkdirSync(dir,{recursive:true});await page.screenshot({path:join(dir,name+'.png'),fullPage:true,animations:'disabled'})}}
 test('card badge, safe details, pagination, keyboard, and scope isolation',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
  const {task,st}=await setup(page);
@@ -21,8 +21,17 @@ test('card badge, safe details, pagination, keyboard, and scope isolation',async
  await expect(panel(page)).toBeVisible();
  await expect(panel(page).getByRole('button',{name:/检查实现/})).toBeVisible();
  await expect(panel(page).getByRole('button',{name:/另一任务专属/})).toHaveCount(0);
+ // V3 list row hierarchy: title + real status on first line, time/model metadata on second line.
+ const firstRow=panel(page).locator('.subagent-row').first();
+ const headBox=(await firstRow.locator('.subagent-row-head').boundingBox())!;
+ const metaBox=(await firstRow.locator('.subagent-meta').boundingBox())!;
+ expect(metaBox.y).toBeGreaterThanOrEqual(headBox.y+headBox.height-2);
+ await expect(firstRow.locator('.subagent-status[data-status]')).toBeVisible();
  await shot(page,'list-desktop');
  await panel(page).getByRole('button',{name:/检查实现/}).click();
+ await expect(panel(page).locator('.subagent-request-section')).toBeVisible();
+ await expect(panel(page).locator('.subagent-events-section')).toBeVisible();
+ await expect(panel(page).locator('.subagent-detail-head .subagent-status[data-status]')).toBeVisible();
  await expect(panel(page).getByText('完整要求：',{exact:false})).toBeVisible();
  await expect(panel(page).locator('script,img')).toHaveCount(0);
  await expect(panel(page).locator('.subagent-event')).toHaveCount(100);
@@ -32,6 +41,9 @@ test('card badge, safe details, pagination, keyboard, and scope isolation',async
  await panel(page).getByText('工具输入',{exact:true}).click();
  await expect(panel(page).getByText('{"path":"README.md"}',{exact:true})).toBeVisible();
  await shot(page,'detail-desktop');
+ await page.evaluate(()=>{document.documentElement.dataset.theme='dark'});
+ await shot(page,'detail-desktop-dark');
+ await page.evaluate(()=>{document.documentElement.dataset.theme='light'});
  await page.keyboard.press('Escape');
  await expect(panel(page)).toHaveCount(0);
  await expect(task.locator('.subagent-badge')).toBeFocused();
@@ -101,4 +113,8 @@ test('360px panel, offline history, reconnect and real socket version updates',a
  await page.keyboard.press('Tab');
  expect(await panel(page).evaluate(el=>el.contains(document.activeElement))).toBe(true);
  expect((await panel(page).boundingBox())!.width).toBe(360);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ expect((await panel(page).getByRole('button',{name:'关闭子 Agent 面板',exact:true}).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ await panel(page).getByRole('button',{name:/检查实现/}).click();
+ expect((await panel(page).getByRole('button',{name:'← 返回列表',exact:true}).boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });

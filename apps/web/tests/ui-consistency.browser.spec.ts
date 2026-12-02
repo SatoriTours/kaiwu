@@ -89,7 +89,7 @@ test.describe("UI Consistency & CustomSelect Verification", () => {
     const activeOption = dropdown.locator(".custom-select-option.active");
     await expect(activeOption).toBeVisible();
 
-    // 验证当前激活选项具有 focus，且在 :focus 状态下具有灰绿 outline (#849e90 -> rgb(132, 158, 144))
+    // 验证当前激活选项具有 focus，且在 :focus 状态下具有 V3 青绿 outline (#0d9488 -> rgb(13, 148, 136))
     const focusState = await activeOption.evaluate((el) => {
       const cs = window.getComputedStyle(el);
       const isFocused = document.activeElement === el;
@@ -101,7 +101,7 @@ test.describe("UI Consistency & CustomSelect Verification", () => {
     });
     // 明确断言 DOM 焦点、outlineColor 与 outlineStyle
     expect(focusState.isFocused).toBe(true);
-    expect(focusState.outlineColor).toBe("rgb(132, 158, 144)");
+    expect(focusState.outlineColor).toBe("rgb(13, 148, 136)");
     expect(focusState.outlineStyle).toBe("solid");
 
     // 截取带选项焦点的实际渲染截图，存入 docs/design/ui-consistency/
