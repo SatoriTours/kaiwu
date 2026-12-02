@@ -102,7 +102,7 @@ func (c *Catalog) SummarizeTitle(ctx context.Context, request, provider, model, 
 	var data struct {
 		Messages []struct {
 			Role, StopReason string
-			Content          []struct{ Type, Text string }
+			Content          json.RawMessage // system/user content can also be a string
 		}
 	}
 	if err != nil || json.Unmarshal(response.Data, &data) != nil {
@@ -116,8 +116,12 @@ func (c *Catalog) SummarizeTitle(ctx context.Context, request, provider, model, 
 		if m.StopReason != "stop" {
 			return "", errors.New("标题模型未正常完成")
 		}
+		var parts []struct{ Type, Text string }
+		if json.Unmarshal(m.Content, &parts) != nil {
+			return "", errors.New("标题格式无效")
+		}
 		var result strings.Builder
-		for _, part := range m.Content {
+		for _, part := range parts {
 			if part.Type == "text" {
 				result.WriteString(part.Text)
 			} else if part.Type != "thinking" {

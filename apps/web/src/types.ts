@@ -25,6 +25,7 @@ export interface Topic {
   protected: boolean;
 }
 export interface Task {
+  archived?: boolean;
   titleState?: string;
   titleError?: string;
   id: string;
@@ -41,6 +42,8 @@ export interface Execution {
   startedAt?:string;
   finishedAt?:string;
   id: string;
+  taskId?: string;
+  conversationId?: string;
   workspace?: string;
   phase: string;
   error?: string;

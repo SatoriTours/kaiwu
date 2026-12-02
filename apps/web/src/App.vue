@@ -52,6 +52,7 @@ import ThemePicker from "./ThemePicker.vue";
 import { isMergeRequest } from "./git.ts";
 import { activeRound, loadStopOperations, saveStopOperations, turnStopView, type StopOperation } from "./turn-stop.ts";
 import {taskState} from "./task-state.ts";
+import { canArchiveTask, isDefinitiveWriteRejection, type AttentionItem } from "./board-workflow.ts";
 import { SocketClient } from "./socket.ts";
 import { applyPatch } from "./sync.ts";
 import { api, httpAPI, APIError, setSocketRequest } from "./api.ts";
@@ -119,6 +120,7 @@ const authenticated = ref(false),
   saving = ref(false);
 const completionTarget=ref<Readonly<CompletionIntent>>();
 const completionBusy=ref(false),completionError=ref('');
+const archiving = reactive<Record<string, boolean>>({});
 function completionFor(t:Task){return createCompletionIntent({task:t,conversation:state.value?.conversations[t.conversationId],execution:state.value?.executions?.[t.executionId??''],delivery:state.value?.deliveries?.[t.id],online:online.value,pending:!!local.pending[t.conversationId] || !!stopView(state.value?.conversations[t.conversationId])?.blocks})}
 const completionEligible=computed(()=>{const target=completionTarget.value;if(!target)return false;const t=state.value?.tasks[target.taskId];return !!t&&completionFor(t)?.roundId===target.roundId});
 function requestCompletion(t:Task){const target=completionFor(t);if(!target)return;completionTarget.value=target;completionError.value=''}
@@ -197,6 +199,26 @@ const currentTurnStop = computed(() => stopView(conversation.value));
 const stopBlocksBoard = computed(() => Object.fromEntries(tasks.value.map(t => [
   t.conversationId, !!stopView(state.value?.conversations[t.conversationId])?.blocks,
 ])));
+const archiveUnknown = computed<Record<string, 'archive_task' | 'restore_task'>>(() => {
+  const map: Record<string, 'archive_task' | 'restore_task'> = {};
+  for (const t of tasks.value) {
+    if (operations.has('archive_task:' + t.conversationId)) map[t.id] = 'archive_task';
+    else if (operations.has('restore_task:' + t.conversationId)) map[t.id] = 'restore_task';
+  }
+  return map;
+});
+const canArchiveCurrentTask = computed(() => {
+  const t = task.value, s = state.value;
+  if (!t || !s) return false;
+  return canArchiveTask(t, {
+    conversations: s.conversations,
+    executions: s.executions,
+    deliveries: s.deliveries,
+    merges: s.merges,
+    subagents: s.subagents,
+    stopBlocked: stopBlocksBoard.value,
+  });
+});
 const canStopTurn = computed(() => {
   const c = conversation.value, t = task.value;
   return !!(socketReady.value && online.value && stopTaskAvailable.value && c?.stopAvailable &&
@@ -261,6 +283,42 @@ async function processInteraction(task: Task) {
   await nextTick();
   await chatPanel.value?.openInteraction();
 }
+async function openAttentionItem(item: AttentionItem) {
+  if (!project.value || item.task.projectId !== projectID.value) return;
+  if (!item.task.archived && item.task.topicId) {
+    mobileTopic.value = item.task.topicId;
+  }
+  navigate(item.task);
+  await nextTick();
+  await nextTick();
+  if (taskID.value !== item.task.id) return;
+  if (item.kind === "waiting") {
+    await chatPanel.value?.openInteraction(item.interactionId);
+  } else if (item.kind === "review") {
+    await chatPanel.value?.focusReviewResult(item.roundId);
+  } else if (item.kind === "failed") {
+    await chatPanel.value?.focusFailure(item.roundId);
+  }
+}
+async function setTaskArchived(target: Task, action: 'archive_task' | 'restore_task') {
+  const epoch = authEpoch;
+  if (!online.value || archiving[target.id]) return;
+  if (action === 'archive_task' && stopView(state.value?.conversations[target.conversationId])?.blocks) return;
+  archiving[target.id] = true;
+  error.value = "";
+  try {
+    await command({
+      type: action,
+      projectId: target.projectId,
+      taskId: target.id,
+      conversationId: target.conversationId,
+    });
+  } catch (e) {
+    if (epoch === authEpoch) report(e);
+  } finally {
+    if (epoch === authEpoch) archiving[target.id] = false;
+  }
+}
 function chooseProject(id: string) {
   projectID.value = id;
   taskID.value = "";
@@ -312,6 +370,7 @@ function clearIdentity() {
   lengths.clear();
   clearInteractionDrafts();
   for (const id of Object.keys(unread)) delete unread[id];
+  for (const id of Object.keys(archiving)) delete archiving[id];
   projectID.value = "";
   taskID.value = "";
 }
@@ -517,6 +576,7 @@ async function command(body: Record<string, unknown> & {conversationId?:string;t
   if (!state.value) throw new Error("服务数据尚未就绪");
   const scope = body.type + ":" + (body.conversationId ?? "form");
   const signature = JSON.stringify(body);
+  const existedBefore = !recoveryID && operations.has(scope);
   let operation = recoveryID ? {id:recoveryID,signature,draftRevision:undefined} : operations.get(scope);
   if (operation && operation.signature !== signature)
     throw new Error("上一操作结果尚未确认，请保留原输入并先重试确认");
@@ -537,7 +597,7 @@ async function command(body: Record<string, unknown> & {conversationId?:string;t
       structureRevision: state.value.structureRevision ?? 0,
     });
     if (epoch !== authEpoch) throw new Error("身份已切换");
-    operations.delete(scope);
+    if (operations.get(scope)?.id === operation.id) operations.delete(scope);
     await refresh();
     return receipt;
   } catch (e) {
@@ -546,13 +606,18 @@ async function command(body: Record<string, unknown> & {conversationId?:string;t
       try {
         const receipt = await api<Receipt>("operations/" + operation.id);
         if (epoch !== authEpoch) throw new Error("身份已切换");
-        operations.delete(scope);
+        if (operations.get(scope)?.id === operation.id) operations.delete(scope);
         await refresh();
         return receipt;
       } catch {
         if (epoch !== authEpoch) throw new Error("身份已切换");
       }
-    } else if (e instanceof APIError && e.code !== 'project_creation_incomplete') operations.delete(scope);
+    } else if (
+      isDefinitiveWriteRejection(e) ||
+      (!existedBefore && e instanceof APIError && e.code === "busy")
+    ) {
+      if (operations.get(scope)?.id === operation.id) operations.delete(scope);
+    }
     await refresh();
     throw e;
   }
@@ -564,81 +629,101 @@ async function reconcile(retryOriginal = false) {
   // Unlike generic commands below, a stop can only be looked up, never replayed.
   for (const op of stopOperations.values()) void lookupStop(op);
   for (const [scope, operation] of [...operations]) {
+    if (epoch !== authEpoch) return;
+    if (operations.get(scope)?.id !== operation.id) continue;
+
+    // Phase 1: Read-only receipt lookup.
+    // Non-404 lookup failures (e.g. 403/5xx/busy/network) never prove the original
+    // write failed, so keep the pending operation/ID untouched; 401 exits via report().
+    let receipt: Receipt | undefined;
+    let lookupMissing = false;
     try {
-      let receipt: Receipt;
-      try {
-        receipt = await api<Receipt>("operations/" + operation.id);
-      } catch (e) {
-        if (epoch !== authEpoch) return;
-        // 如果是 404，说明服务端尚未记录或已丢弃该 operationId
-        if (e instanceof APIError && e.status === 404) {
-          if (retryOriginal && state.value) {
-            // 区分 delivery_accept / delivery_control / commands
-            if (scope.startsWith("delivery_accept:")) {
-              const body = JSON.parse(operation.signature);
-              receipt = await api<Receipt>("delivery/accept", body);
-            } else if (scope.startsWith("delivery_control:")) {
-              const body = JSON.parse(operation.signature);
-              receipt = await api<Receipt>("delivery/control", body);
-            } else {
-              const body = JSON.parse(operation.signature) as Record<string, string>;
-              receipt = await api<Receipt>("commands", {
-                ...body,
-                operationId: operation.id,
-                revision: state.value.revision,
-                structureRevision: state.value.structureRevision ?? 0,
-              });
-            }
-          } else {
-            throw e;
-          }
-        } else {
-          throw e;
-        }
-      }
-      if (epoch !== authEpoch) return;
-      operations.delete(scope);
-      if (scope.startsWith("delivery_accept:") || scope.startsWith("delivery_control:")) {
-        // delivery 相关的 operation 完成
-      } else {
-        const body = JSON.parse(operation.signature) as Record<string, string>;
-        if (["answer_interaction", "cancel_interaction", "retry_interaction_answer"].includes(body.type)) {
-          clearInteractionDraft(
-            body.conversationId ?? "",
-            body.requestId ?? "",
-            Number(body.requestVersion ?? 0),
-          );
-        }
-        if (body.type === "send_message" || body.type === "start_task") {
-          const d = local.drafts[body.conversationId!];
-          if (d && operation.draftRevision !== undefined)
-            acceptSent(local, body.conversationId!, operation.draftRevision);
-        }
-      }
-      error.value = receipt.notice ?? "";
-      await refresh();
-      if (epoch !== authEpoch) return;
-      const recovered = JSON.parse(operation.signature) as Record<string,string>;
-      if (recovered.type === 'add_task' && receipt.createdId) {
-        const created = state.value?.tasks[receipt.createdId];
-        if (created && projectID.value === created.projectId) {
-          if (dialog.value === 'task' && dialogProjectID.value === created.projectId) dialog.value = '';
-          navigate(created);
-          // Recovery proves creation, not a new instruction to start development.
-          creationNotice.value = {taskId:created.id,phase:'recovered',message:'卡片已创建；如需开发，请点击开始开发'};
-        }
-      }
-      if (recovered.type === 'start_task' && creationNotice.value?.taskId === recovered.taskId) {
-        const current = state.value?.conversations[recovered.conversationId];
-        creationNotice.value = current?.runState === 'failed'
-          ? creationFailure(recovered.taskId,new Error(current.error || '会话未能启动')) : undefined;
-      }
+      receipt = await api<Receipt>("operations/" + operation.id);
     } catch (e) {
       if (epoch !== authEpoch) return;
-      if (e instanceof APIError && e.status === 404)
+      if (e instanceof APIError && e.status === 404) {
+        lookupMissing = true;
+      } else {
+        report(e);
+        if (epoch !== authEpoch) return;
+        continue;
+      }
+    }
+    if (epoch !== authEpoch) return;
+
+    // Phase 2: Explicit same-ID write retry (only on lookup 404 + explicit retryOriginal).
+    if (lookupMissing) {
+      if (!retryOriginal || !state.value) {
         error.value =
           "上一操作暂无回执，输入已保留；可点击确认，以原操作标识重试";
-      else report(e);
+        continue;
+      }
+      try {
+        if (scope.startsWith("delivery_accept:")) {
+          const body = JSON.parse(operation.signature);
+          receipt = await api<Receipt>("delivery/accept", body);
+        } else if (scope.startsWith("delivery_control:")) {
+          const body = JSON.parse(operation.signature);
+          receipt = await api<Receipt>("delivery/control", body);
+        } else {
+          const body = JSON.parse(operation.signature) as Record<string, string>;
+          receipt = await api<Receipt>("commands", {
+            ...body,
+            operationId: operation.id,
+            revision: state.value.revision,
+            structureRevision: state.value.structureRevision ?? 0,
+          });
+        }
+      } catch (e) {
+        if (epoch !== authEpoch) return;
+        // Only an authoritative server business rejection (including write 404) clears
+        // this specific pending intent; transient/client errors and project_creation_incomplete
+        // keep it intact, and 401 exits cleanly via report().
+        if (isDefinitiveWriteRejection(e) && operations.get(scope)?.id === operation.id) {
+          operations.delete(scope);
+        }
+        report(e);
+        if (epoch !== authEpoch) return;
+        continue;
+      }
+    }
+
+    if (epoch !== authEpoch || !receipt) return;
+    if (operations.get(scope)?.id === operation.id) operations.delete(scope);
+    if (scope.startsWith("delivery_accept:") || scope.startsWith("delivery_control:")) {
+      // delivery 相关的 operation 完成
+    } else {
+      const body = JSON.parse(operation.signature) as Record<string, string>;
+      if (["answer_interaction", "cancel_interaction", "retry_interaction_answer"].includes(body.type)) {
+        clearInteractionDraft(
+          body.conversationId ?? "",
+          body.requestId ?? "",
+          Number(body.requestVersion ?? 0),
+        );
+      }
+      if (body.type === "send_message" || body.type === "start_task") {
+        const d = local.drafts[body.conversationId!];
+        if (d && operation.draftRevision !== undefined)
+          acceptSent(local, body.conversationId!, operation.draftRevision);
+      }
+    }
+    error.value = receipt.notice ?? "";
+    await refresh();
+    if (epoch !== authEpoch) return;
+    const recovered = JSON.parse(operation.signature) as Record<string,string>;
+    if (recovered.type === 'add_task' && receipt.createdId) {
+      const created = state.value?.tasks[receipt.createdId];
+      if (created && projectID.value === created.projectId) {
+        if (dialog.value === 'task' && dialogProjectID.value === created.projectId) dialog.value = '';
+        navigate(created);
+        // Recovery proves creation, not a new instruction to start development.
+        creationNotice.value = {taskId:created.id,phase:'recovered',message:'卡片已创建；如需开发，请点击开始开发'};
+      }
+    }
+    if (recovered.type === 'start_task' && creationNotice.value?.taskId === recovered.taskId) {
+      const current = state.value?.conversations[recovered.conversationId];
+      creationNotice.value = current?.runState === 'failed'
+        ? creationFailure(recovered.taskId,new Error(current.error || '会话未能启动')) : undefined;
     }
   }
 }
@@ -1890,11 +1975,13 @@ onBeforeUnmount(() => {
         <ResultPreview v-if="resultTarget&&task&&conversation" :task="task" :conversation="conversation" :execution="task.executionId?state?.executions?.[task.executionId]:undefined" :round-id="resultTarget.roundId" :preview="taskPreview" :preview-blocked-url="previewBlockedURL" :busy="previewBusy" :error="previewError" :online="online" @back="closeResult();chatVisible=false" @chat="resultChat" @refresh="loadTaskPreview('status',true)" @start="resultTarget && runPreviewFlow(resultTarget, true)" @stop="loadTaskPreview('stop')" @revise="reviseResult" @instructions="previewInstructions" @select-round="selectResultRound"/>
         <ProjectTools v-else-if="mainView!=='board'" :key="projectID" :view="mainView" :project="project" :tasks="tasks" :executions="state?.executions??{}" :conversation-id="local.current" :online="online" @attach="addDraftAttachments(local,$event.conversationId,[$event.attachment]);chatVisible=true" />
         <KanbanBoard v-else
+          :project-id="projectID"
           :subagents="state?.subagents"
           @subagents="subagentTarget={projectId:$event.projectId,conversationId:$event.conversationId}"
           :executions="state?.executions??{}"
           :git="state?.taskGit ?? {}"
           :deliveries="state?.deliveries"
+          :merges="state?.merges"
           :topics="topics"
           :tasks="tasks"
           :unread="unread"
@@ -1902,10 +1989,15 @@ onBeforeUnmount(() => {
           :mobile-topic="mobileTopic"
           :online="online"
           :pending="local.pending"
+          :archiving="archiving"
+          :archive-unknown="archiveUnknown"
           :stop-blocked="stopBlocksBoard"
           :conversations="state?.conversations ?? {}"
           @select="navigate"
           @process="processInteraction"
+          @attention="openAttentionItem"
+          @archive="setTaskArchived($event, 'archive_task')"
+          @restore="setTaskArchived($event, 'restore_task')"
           @project="navigate()"
           @start="start($event)"
           @merge="openMerge($event)"
@@ -1947,6 +2039,9 @@ onBeforeUnmount(() => {
           :can-stop="canStopTurn"
           :turn-stop="currentTurnStop"
           :can-query-stop="socketReady && online"
+          :can-archive="canArchiveCurrentTask"
+          :archiving="task ? !!archiving[task.id] : false"
+          :archive-unknown="task ? archiveUnknown[task.id] : undefined"
           @stop-turn="stopTurn"
           @query-stop="lookupCurrentStop"
           @close="chatVisible = false"
@@ -1960,6 +2055,8 @@ onBeforeUnmount(() => {
           @start="task && start(task)"
           @merge="task && openMerge(task)"
           @complete="task && requestCompletion(task)"
+          @archive="task && setTaskArchived(task, 'archive_task')"
+          @restore="task && setTaskArchived(task, 'restore_task')"
           :tasks="tasks"
           @files="openArtifacts"
           @preview-result="openResult"

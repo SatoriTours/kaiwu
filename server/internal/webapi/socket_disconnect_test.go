@@ -167,7 +167,7 @@ func newSocketFixtureWithLifecycle(t *testing.T, barrier bool, helper string) *s
 	f := &socketFixture{store: store, client: &http.Client{Timeout: 10 * time.Second}, repo: repo, capture: capture, program: program}
 	owner, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	cfg := Config{Context: owner, Token: strings.Repeat("t", 32), AgentAvailable: true}
+	cfg := Config{Context: owner, Token: strings.Repeat("t", 32), AgentAvailable: true, Assets: os.DirFS("../../../apps/web/dist")}
 	var handler http.Handler
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
 	t.Cleanup(f.server.Close)
@@ -545,5 +545,28 @@ func TestCommandedStatusAndIdentityRejectMismatch(t *testing.T) {
 	mismatch.SessionID = "other"
 	if err := want.check(mismatch); err == nil {
 		t.Fatal("changed session accepted")
+	}
+}
+
+// Opt in after building the Web UI; the browser only visits this test's
+// ephemeral loopback origin, with a new persistent profile inside t.TempDir.
+func TestBrowserWindowReopen(t *testing.T) {
+	if os.Getenv("KAIWU_TEST_BROWSER_REOPEN") != "1" {
+		t.Skip("requires built Web assets, Playwright and Chromium")
+	}
+	f := newSocketFixture(t, true)
+	conn := f.dial(t)
+	f.createTask(t, conn)
+	if err := conn.Close(websocket.StatusNormalClosure, "fixture setup complete"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "tests/task-window-reopen.mjs", f.server.URL, f.project, f.task, f.capture, f.barrier, t.TempDir())
+	cmd.Dir = "../../../apps/web"
+	out, err := cmd.CombinedOutput()
+	t.Logf("%s", out)
+	if err != nil {
+		t.Fatal(err)
 	}
 }

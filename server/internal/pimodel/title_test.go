@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/SatoriTours/kaiwu/server/internal/pirpc"
@@ -96,5 +99,42 @@ func TestTitleReportsHelperExitWithoutLeakingDetail(t *testing.T) {
 	entries, _ := os.ReadDir(c.DataDir)
 	if len(entries) != 0 {
 		t.Fatal("temporary title directory left behind")
+	}
+}
+
+// Opt in to the installed CLI, never a real account or inference endpoint.
+func TestTitleInstalledPiLoopback(t *testing.T) {
+	if os.Getenv("KAIWU_TEST_PI_LOOPBACK") != "1" {
+		t.Skip("set KAIWU_TEST_PI_LOOPBACK=1 to check the installed pi protocol")
+	}
+	program, err := exec.LookPath("pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/v1/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
+		calls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, `data: {"id":"fixture","object":"chat.completion.chunk","model":"local-only","choices":[{"index":0,"delta":{"role":"assistant","content":"回环标题"},"finish_reason":null}]}
+
+data: {"id":"fixture","object":"chat.completion.chunk","model":"local-only","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+
+`)
+	}))
+	defer server.Close()
+	c := &Catalog{Program: program, SourceDir: t.TempDir(), DataDir: t.TempDir()}
+	config := fmt.Sprintf(`{"providers":{"kaiwu-loopback":{"baseUrl":"%s/v1","api":"openai-completions","apiKey":"fixture","models":[{"id":"local-only"}]}}}`, server.URL)
+	if err := os.WriteFile(filepath.Join(c.SourceDir, "models.json"), []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	title, err := c.SummarizeTitle(context.Background(), "固定测试", "kaiwu-loopback", "local-only", "", "server_pi")
+	if title != "回环标题" || calls.Load() != 1 || err != nil {
+		t.Fatalf("title=%q loopback calls=%d err=%v", title, calls.Load(), err)
 	}
 }

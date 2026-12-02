@@ -317,7 +317,7 @@ function onPreviewClick() {
       </section>
 
       <!-- V3 Decision Card (latest eligible development result awaiting acceptance only) -->
-      <section v-if="confirmable" class="v3-decision-card" aria-label="成果验收决策">
+      <section v-if="confirmable" class="v3-decision-card" aria-label="成果验收决策" tabindex="-1">
         <div class="v3-decision-head">
           <strong>本轮成果待验收 · 有依据的下一步</strong>
           <span>确认完成与 Git 合并彼此独立</span>

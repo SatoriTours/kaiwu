@@ -50,6 +50,9 @@ const props = defineProps<{
   canStop: boolean;
   turnStop?: TurnStopView;
   canQueryStop: boolean;
+  canArchive?: boolean;
+  archiving?: boolean;
+  archiveUnknown?: 'archive_task' | 'restore_task';
 }>();
 const emit = defineEmits<{
   subagents: [];
@@ -68,6 +71,8 @@ const emit = defineEmits<{
   start: [];
   merge: [];
   complete: [];
+  archive: [];
+  restore: [];
   model: [];
   files:[string];
   previewResult:[string];
@@ -292,9 +297,47 @@ async function queryStop(event: MouseEvent) {
     stopNotice.value?.focus({ preventScroll: true });
   }
 }
+async function focusReviewResult(roundId?: string) {
+  chatFilter.value = 'all';
+  selectedRoundId.value = '';
+  userInteractedScroll.value = true;
+  await nextTick();
+  const root = messages.value;
+  if (!root) return;
+  const roundEl = roundId
+    ? Array.from(root.querySelectorAll<HTMLElement>('[data-round-id]')).find(el => el.dataset.roundId === roundId)
+    : undefined;
+  const decision = (roundEl?.querySelector<HTMLElement>('.v3-decision-card'))
+    ?? root.querySelector<HTMLElement>('.v3-decision-card');
+  const target = decision ?? roundEl ?? Array.from(root.querySelectorAll<HTMLElement>('.message.assistant')).at(-1);
+  if (target) {
+    target.scrollIntoView({ behavior: 'auto', block: 'center' });
+    if (decision) decision.focus({ preventScroll: true });
+    else document.getElementById('chat-title')?.focus({ preventScroll: true });
+  }
+}
+async function focusFailure(roundId?: string) {
+  chatFilter.value = 'all';
+  selectedRoundId.value = '';
+  userInteractedScroll.value = true;
+  await nextTick();
+  const root = messages.value;
+  if (!root) return;
+  const roundEl = roundId
+    ? Array.from(root.querySelectorAll<HTMLElement>('[data-round-id]')).find(el => el.dataset.roundId === roundId)
+    : undefined;
+  const notice = roundEl?.querySelector<HTMLElement>('.turn-notice')
+    ?? Array.from(root.querySelectorAll<HTMLElement>('.turn-notice')).at(-1);
+  const target = notice ?? roundEl ?? Array.from(root.querySelectorAll<HTMLElement>('.message')).at(-1);
+  if (target) {
+    target.scrollIntoView({ behavior: 'auto', block: 'center' });
+    if (notice) notice.focus({ preventScroll: true });
+    else document.getElementById('chat-title')?.focus({ preventScroll: true });
+  }
+}
 const previewing = ref(false);
 async function focusEditor(){previewing.value=false;await nextTick();editor.value?.focus()}
-defineExpose({focusEditor,openInteraction});
+defineExpose({focusEditor,openInteraction,focusReviewResult,focusFailure});
 watch(
   () => props.conversation.id,
   () => {
@@ -392,11 +435,34 @@ const deliveryLabels: Record<string, string> = {
               task ? "任务对话 · " + task.title : "项目对话 · " + projectName
             }}
           </h2>
+          <span v-if="task?.archived" class="chat-archived-badge">已归档</span>
 
           <button v-if="interactionView" class="chat-interaction-status" @click="openInteraction()"><InteractionIcon :kind="interactionView.kind" />{{ interactionView.label }}<span v-if="pendingInteractions.length > 1"> · {{ pendingInteractions.length }}</span></button>
         </div>
       </div>
       <div v-if="task" class="chat-actions">
+        <button
+          v-if="task.archived"
+          type="button"
+          class="chat-restore-task"
+          :aria-label="'恢复任务 ' + task.title"
+          :title="archiveUnknown === 'restore_task' ? '重试恢复（保留原操作标识）' : '恢复到日常看板'"
+          :disabled="!online || archiving"
+          @click="emit('restore')"
+        >
+          {{ archiving ? '恢复中…' : archiveUnknown === 'restore_task' ? '重试恢复' : '恢复到看板' }}
+        </button>
+        <button
+          v-else-if="canArchive"
+          type="button"
+          class="chat-archive-task"
+          aria-label="归档任务"
+          :title="archiveUnknown === 'archive_task' ? '重试归档（保留原操作标识）' : '归档已完成任务'"
+          :disabled="!online || archiving || turnStop?.blocks"
+          @click="emit('archive')"
+        >
+          {{ archiving ? '归档中…' : archiveUnknown === 'archive_task' ? '重试归档' : '归档' }}
+        </button>
         <button
           v-if="task.executionId && !deliveryActive"
           class="merge-task"
@@ -737,12 +803,18 @@ const deliveryLabels: Record<string, string> = {
 
 <style scoped>
 .attachment-draft-note{font-size:10px;color:var(--muted);margin:4px 0}
+.chat-archived-badge{display:inline-flex;align-items:center;height:20px;margin-top:4px;padding:0 7px;border-radius:99px;background:var(--bg-subtle,#f4f5f7);color:var(--ink-muted,#64748b);font-size:11px;font-weight:550}
+.chat-archive-task,.chat-restore-task{display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 10px;border:1px solid var(--line-input,#d5dce4);border-radius:6px;background:var(--bg-card,#fff);color:var(--ink-secondary,#334155);font-size:12px;font-weight:550;white-space:nowrap}
+.chat-restore-task{border-color:var(--accent-bright,#0d9488);color:var(--accent,#0f766e);background:var(--accent-soft,#f0fdfa)}
+.chat-archive-task:hover:not(:disabled){background:var(--bg-subtle,#f4f5f7);color:var(--ink-primary,#0f172a)}
+.chat-restore-task:hover:not(:disabled){background:var(--accent-soft-2,#ccfbf1)}
 .turn-stop-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 19px 0;color:var(--muted);font-size:12px;flex-shrink:0}
 .turn-stop-bar [role=status]{min-width:0;overflow-wrap:anywhere}
 .turn-stop-bar button{font-size:inherit;flex-shrink:0}
 .chat .editor .row>button.stop-turn-button:not(#send):hover,.stop-turn-button:hover{background:var(--theme-inset)}
 @media(max-width:600px){
   .turn-stop-bar{padding-inline:13px}
+  .chat-archive-task,.chat-restore-task{min-height:44px;padding:0 12px}
   .turn-stop-bar button,.chat .editor .row>button.stop-turn-button:not(#send),.composer-collapsed-bar .stop-turn-button{min-width:44px;min-height:44px}
 }
 </style>

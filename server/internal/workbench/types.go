@@ -34,6 +34,7 @@ type Topic struct {
 	Protected bool   `json:"protected"`
 }
 type Task struct {
+	Archived       bool               `json:"archived"`
 	TitleState     string             `json:"titleState,omitempty"`
 	TitleError     string             `json:"titleError,omitempty"`
 	ConfigSnapshot *aiconfig.Resolved `json:"configSnapshot,omitempty"`

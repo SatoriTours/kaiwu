@@ -15,7 +15,7 @@ function timestamp(value?: string) {
 }
 </script>
 <template>
-  <div class="turn-notice" :class="{warning: failure.kind === 'execution' || failure.kind === 'unknown'}" :data-kind="failure.kind" role="status" aria-label="本轮状态">
+  <div class="turn-notice" :class="{warning: failure.kind === 'execution' || failure.kind === 'unknown'}" :data-kind="failure.kind" role="status" aria-label="本轮状态" tabindex="-1">
     <span class="notice-icon" aria-hidden="true">{{ failure.kind === 'session' ? 'Ⅱ' : '!' }}</span>
     <span class="notice-text">{{ failure.text }}</span>
     <button v-if="failure.retry && canRetry" type="button" @click="$emit('retry')">重试</button>

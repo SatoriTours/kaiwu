@@ -109,7 +109,7 @@ func main() {
 		_ = json.Unmarshal([]byte(strings.Split(string(b), "\n")[0]), &h)
 		session = h.ID
 	}
-	titleReply := ""
+	titleRequest, titleReply := "", ""
 	out := json.NewEncoder(os.Stdout)
 	scan := bufio.NewScanner(os.Stdin)
 	scan.Buffer(make([]byte, 4096), 1<<20)
@@ -126,7 +126,12 @@ func main() {
 			data = map[string]any{"disposition": "started"}
 		}
 		if c["type"] == "get_messages" && strings.Contains(strings.Join(os.Args, " "), "KAIWU_TITLE_ONLY") {
-			data = map[string]any{"messages": []any{map[string]any{"role": "assistant", "stopReason": "stop", "content": []any{map[string]any{"type": "text", "text": titleReply}}}}}
+			// pi 1.7 get_messages includes the system and user history.
+			data = map[string]any{"messages": []any{
+				map[string]any{"role": "system", "content": "KAIWU_TITLE_ONLY"},
+				map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": titleRequest}}},
+				map[string]any{"role": "assistant", "stopReason": "stop", "content": []any{map[string]any{"type": "text", "text": titleReply}}},
+			}}
 		}
 		if c["type"] == "get_available_models" {
 			data = map[string]any{"models": []map[string]any{
@@ -151,7 +156,8 @@ func main() {
 				fmt.Fprintln(os.Stderr, "provider rejected: 401 invalid api key sk-live-SECRET")
 				os.Exit(9)
 			}
-			titleReply = strings.TrimSpace(strings.Split(fmt.Sprint(c["message"]), "\n")[0])
+			titleRequest = fmt.Sprint(c["message"])
+			titleReply = strings.TrimSpace(strings.Split(titleRequest, "\n")[0])
 			titleReply = strings.TrimPrefix(strings.Split(titleReply, "，")[0], "请帮我")
 			if strings.Contains(fmt.Sprint(c["message"]), "核心需求是") {
 				titleReply = "聊天记录持久化与恢复"

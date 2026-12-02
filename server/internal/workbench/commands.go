@@ -183,6 +183,19 @@ func apply(st *State, c Command) (Receipt, error) {
 			st.Tasks[key] = t
 		}
 		r.CreatedID = key
+	case "archive_task", "restore_task":
+		t, ok := st.Tasks[c.TaskID]
+		if !ok || c.TaskID == "" || t.ID != c.TaskID || c.ProjectID == "" || project.ID != c.ProjectID ||
+			t.ProjectID != c.ProjectID || (c.ConversationID != "" && c.ConversationID != t.ConversationID) {
+			return r, Missing()
+		}
+		if c.Type == "archive_task" && !t.Archived {
+			if err := checkArchive(*st, t); err != nil {
+				return r, err
+			}
+		}
+		t.Archived = c.Type == "archive_task"
+		st.Tasks[c.TaskID] = t
 	case "confirm_result":
 		return ConfirmResult(st, c)
 	case "answer_interaction":

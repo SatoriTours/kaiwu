@@ -390,6 +390,9 @@ case " $* " in
 	*"--project=project-tools"*)
 		if [ "${FAKE_NPM_FAIL:-}" = projecttoolsbrowser ]; then exit 1; fi
 		;;
+	*"playwright.board-workflow.config.ts"*)
+		if [ "${FAKE_NPM_FAIL:-}" = boardbrowser ]; then exit 1; fi
+		;;
 	*"playwright.version.config.ts"*)
 		if [ "${FAKE_NPM_FAIL:-}" = versionbrowser ]; then exit 1; fi
 		;;
@@ -864,6 +867,7 @@ expect_contains "其余用例使用互补分组而非跳过" "$FAKE_LOG_DIR/npm.
 expect_contains "原主流程显式排除会污染初始空库的工具套件" "$FAKE_LOG_DIR/npm.calls" "--project=existing --project=delivery --project=ui-consistency --grep-invert $result_group"
 expect_contains "主题与抽屉独立生命周期不继承业务登录与驻留会话" "$FAKE_LOG_DIR/npm.calls" "test:browser -- --project=theme --project=drawer"
 expect_contains "创建任务套件在独立生命周期执行" "$FAKE_LOG_DIR/npm.calls" "test:browser -- --config playwright.task-create.config.ts"
+expect_eq "日常看板在独立服务无筛选执行一次" "$(grep -Fxc '|||--prefix apps/web run test:browser -- --config playwright.board-workflow.config.ts' "$FAKE_LOG_DIR/npm.calls")" 1
 expect_contains "工具及终端套件在独立新服务生命周期执行" "$FAKE_LOG_DIR/npm.calls" "test:browser -- --project=project-tools --project=terminal"
 expect_eq "浏览器门禁成功后激活候选" "$(activation_revision)" "$shaB"
 
@@ -1022,6 +1026,13 @@ unset FAKE_NPM_FAIL
 expect_eq "主题抽屉失败不切换当前版本" "$(current_release)" "$releaseV"
 expect_eq "主题抽屉失败保留激活修订号" "$(activation_revision)" "$shaV0"
 expect_absent "主题抽屉失败不上传候选" "$FAKE_LOG_DIR/scp.calls" "$shaV"
+export FAKE_NPM_FAIL=boardbrowser
+run_cfg "$CFG_VER" >"$ROOT/board-failure.log" 2>&1
+expect_exit "独立看板套件失败则部署失败" "$?" 1
+unset FAKE_NPM_FAIL
+expect_contains "看板失败具名定位" "$ROOT/board-failure.log" "候选未通过：浏览器日常看板套件"
+expect_eq "看板失败保留当前版本" "$(current_release)" "$releaseV"
+expect_absent "看板失败不上传候选" "$FAKE_LOG_DIR/scp.calls" "$shaV"
 python3 -m http.server 19461 --bind 127.0.0.1 >/dev/null 2>&1 &
 vbusy=$!
 sleep 0.6
