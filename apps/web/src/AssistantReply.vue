@@ -85,7 +85,7 @@ const roundTools = computed<ToolRecord[]>(() => {
     }
     return round.value.tools ?? [];
   }
-  if (props.isLatest && liveRoundId.value?.startsWith('legacy:') && props.execution?.tools?.length) {
+  if (props.isLatest && !(props.conversation?.rounds?.length) && props.execution?.tools?.length) {
     return props.execution.tools;
   }
   return [];

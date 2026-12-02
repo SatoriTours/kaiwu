@@ -1,4 +1,4 @@
-import { clickInView, closeChat, fillInChat, openChat, markTaskComplete } from './view-navigation';
+import { clickInView, closeChat, fillInChat, openChat, markTaskComplete, switchMobileView } from './view-navigation';
 import { test, expect } from "@playwright/test";
 import {previewHTTPEvidence} from './preview-http-evidence';
 import type { Page, BrowserContext, Cookie } from "@playwright/test";
@@ -156,9 +156,9 @@ test("real build: login, persistent board, isolated sessions, refresh and respon
   ).toHaveCount(2);
   await expect(page.locator("#messages")).toContainText("只给 A 的消息");
   await page.setViewportSize({ width: 360, height: 900 });
-  await clickInView(page, page.getByRole("button", { includeHidden: true, name: "◌ 聊天", exact: true }));
+  await switchMobileView(page, "聊天");
   await expect(page.locator("#draft")).toBeVisible();
-  await clickInView(page, page.getByRole("button", { includeHidden: true, name: "▦ 看板", exact: true }));
+  await switchMobileView(page, "看板");
   await expect(page.locator("#board")).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 1100 });
   await clickInView(page, page.getByRole("button", { includeHidden: true, name: "← 返回项目对话" }));
@@ -344,16 +344,16 @@ test('opening conversations shows latest messages without interrupting manual re
   await page.reload();
   await expectLatest();
   await page.setViewportSize({ width: 390, height: 844 });
-  await clickInView(page, page.getByRole('button', { includeHidden: true, name: '◌ 聊天', exact: true }));
+  await switchMobileView(page, '聊天');
   await expectLatest();
   await readEarlier();
-  await clickInView(page, page.getByRole('button', { includeHidden: true, name: '▦ 看板', exact: true }));
+  await switchMobileView(page, '看板');
   patch([{ op: 'add', path: ['conversations', taskConversationId, 'messages', String(history.length)], value: { id: 'scroll-hidden', role: 'assistant', delivery: 'complete', text: '聊天隐藏期间的新回复' } }]);
-  await clickInView(page, page.getByRole('button', { includeHidden: true, name: '◌ 聊天', exact: true }));
+  await switchMobileView(page, '聊天');
   await expect(messages.locator('.message').last()).toContainText('聊天隐藏期间的新回复');
   await expectLatest();
   await page.reload();
-  await clickInView(page, page.getByRole('button', { includeHidden: true, name: '◌ 聊天', exact: true }));
+  await switchMobileView(page, '聊天');
   await expectLatest();
 });
 
@@ -419,7 +419,7 @@ test("consecutive progress updates merge by user turn and keep full prose with e
  await clickInView(page, reply.getByLabel('执行详情',{exact:true}));
  await expect(body).toBeVisible();
  await page.setViewportSize({width:390,height:844});
- await clickInView(page, page.getByRole('button',{ includeHidden: true,name:'◌ 聊天',exact:true}));
+ await switchMobileView(page, '聊天');
  await expect(replies.last().locator('.assistant-summary-markdown')).toHaveText('正在检查空路径和错误请求。');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
@@ -593,7 +593,7 @@ test("card starts original task in a worktree and preserves the draft", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: "/tmp/kaiwu-task-start-desktop.png" });
   await page.setViewportSize({ width: 390, height: 844 });
-  await clickInView(page, page.getByRole("button", { includeHidden: true, name: "◌ 聊天", exact: true }));
+  await switchMobileView(page, "聊天");
   await openChat(page);
   await expect(page.locator("#chat-title")).toBeVisible();
   await page.screenshot({ path: "/tmp/kaiwu-task-start-mobile.png" });
@@ -744,7 +744,7 @@ test("Markdown messages render safely and copy code on HTTP without the clipboar
       .getByRole("heading", { name: "格式验收" }),
   ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await clickInView(page, page.getByRole("button", { includeHidden: true, name: "◌ 聊天", exact: true }));
+  await switchMobileView(page, "聊天");
   await page
     .locator(".message.assistant")
     .last()
@@ -1147,7 +1147,7 @@ test('structured progress uses bidirectional socket and keeps verification evide
   expect(after.conversations[task.conversationId].rounds[0].phase).toBe('confirmed');
   await page.screenshot({path:'../../docs/design/web-service/progress-desktop.png',fullPage:true});
   await page.setViewportSize({width:390,height:844});
-  await clickInView(page, page.getByRole('button',{ includeHidden: true,name:'◌ 聊天',exact:true}));
+  await switchMobileView(page, '聊天');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:'../../docs/design/web-service/progress-mobile.png',fullPage:true});
 });
@@ -1308,7 +1308,7 @@ test('result review opens a result view and completion remains visible after ref
  await page.locator('#draft').focus();
  await expect(page.locator('#draft')).toBeFocused();
  await page.setViewportSize({width:390,height:844});
- await clickInView(page, page.getByRole('button',{ includeHidden: true,name:'◌ 聊天',exact:true}));
+ await switchMobileView(page, '聊天');
  await clickInView(page, reply.getByRole('button',{ includeHidden: true,name:'查看结果',exact:true}));
  await expect(pane).toBeVisible();
  await clickInView(page, pane.getByRole('button',{ includeHidden: true,name:'返回任务对话',exact:true}));
@@ -1519,7 +1519,7 @@ test('result history UI: compact completed bar, history toggle, request summary,
  await expect(page.locator('.message.assistant').last().locator('.turn-result-actions')).toBeVisible();
  for(const [width,height] of [[390,844],[360,800]]){
   await page.setViewportSize({width,height});
-  await clickInView(page, page.getByRole('button',{ includeHidden: true,name:'◌ 聊天',exact:true}));
+  await switchMobileView(page, '聊天');
   await expect(page.locator('#draft')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }

@@ -41,6 +41,12 @@ export async function fillInChat(page: Page, target: Locator, text: string) {
   await openChat(page);
   await target.fill(text);
 }
+export async function switchMobileView(page: Page, view: '看板' | '聊天') {
+  await clickInView(
+    page,
+    page.locator('.mobile-switch').getByRole('button', { includeHidden: true, name: view, exact: true }),
+  );
+}
 
 // The explicit completion entry is a card action, never a hidden chat control.
 export async function markTaskComplete(page:Page, card?:Locator){

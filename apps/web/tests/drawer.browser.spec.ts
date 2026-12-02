@@ -1,14 +1,22 @@
 import { test, expect, type Page } from '@playwright/test';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
 async function fixture(page: Page, request = '仅隔离协议验证') {
+  const path = readFileSync(resolve('../../.superpowers/sdd/2026-10-11-web-service/browser-project.txt'), 'utf8');
+  const cookieFile = resolve(path, '..', 'browser-session.json');
+  if (existsSync(cookieFile)) {
+    await page.context().addCookies(JSON.parse(readFileSync(cookieFile, 'utf8')));
+  }
   await page.goto('/');
   const headers = { Origin: new URL(page.url()).origin, 'X-Kaiwu-Client': 'web' };
-  const login = await page.request.post('/api/login', { headers, data: { token: 'kaiwu-browser-test-token-00000000' } });
-  expect(login.ok(), await login.text()).toBe(true);
+  if (!(await page.request.get('/api/session')).ok()) {
+    const login = await page.request.post('/api/login', { headers, data: { token: 'kaiwu-browser-test-token-00000000' } });
+    expect(login.ok(), await login.text()).toBe(true);
+    writeFileSync(cookieFile, JSON.stringify(await page.context().cookies()));
+  }
   const command = async (body: any) => {
     for (let attempt = 0; attempt < 4; attempt++) {
       const state = (await (await page.request.get('/api/snapshot')).json()).state;
@@ -19,7 +27,6 @@ async function fixture(page: Page, request = '仅隔离协议验证') {
     }
     throw new Error('command retry exhausted');
   };
-  const path = readFileSync(resolve('../../.superpowers/sdd/2026-10-11-web-service/browser-project.txt'), 'utf8');
   const projectId = await command({ type: 'add_project', name: '抽屉验收', path: path + '-drawer-' + randomUUID() });
   const taskId = await command({ type: 'add_task', projectId, title: '独立聊天任务', request });
   const secondId = await command({ type: 'add_task', projectId, title: '另一个任务', request: '隔离上下文' });
@@ -262,7 +269,7 @@ test('compact composer and uncluttered sender labels work in project and task ch
     await expect(input).toBeFocused();
     await input.fill('__MARKDOWN_STREAM_FIXTURE__');
     await page.locator('#send').click();
-    await expect(page.locator('#messages .message.assistant')).toBeVisible();
+    await expect(page.locator('#messages .message.assistant .assistant-summary-markdown')).toContainText('完成');
     await expect(page.locator('#messages .message.user .message-meta strong')).toHaveCount(0);
     await expect(page.locator('#messages .message-avatar')).toHaveCount(0);
     await expect(page.locator('#messages .message.assistant .message-meta strong')).toHaveCount(0);

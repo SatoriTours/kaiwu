@@ -1500,9 +1500,11 @@ h3 {
   .terminal-top { padding: 0 8px; gap: 4px; }
   .terminal-top > .logo, .terminal-top > .project-chat-top, .terminal-top .tool-nav-label { display: none; }
   .terminal-top .project-menu { max-width: 86px; }
-  .terminal-top .project-trigger { padding: 3px !important; gap: 4px !important; }
+  .terminal-top .project-trigger { padding: 3px !important; gap: 3px !important; }
   .terminal-top #terminal-toolbar-host { min-width: max-content; }
-  .terminal-top .project-tools-nav button { width: 28px; padding: 0; }
+  .terminal-top .project-tools-nav { gap: 0; }
+  .terminal-top .project-tools-nav button { width: 27px; padding: 0; }
+  .terminal-top .pi-settings-entry, .terminal-top .settings-toggle { width: 28px; min-width: 28px; padding: 0; }
   .terminal-top .terminal-mobile-chat { display: block; }
 }
 
