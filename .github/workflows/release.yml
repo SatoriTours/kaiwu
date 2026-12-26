@@ -78,7 +78,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: test -s "$ANDROID_HOME/platforms/android-36/android.jar" && test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
       - name: Test and build unsigned APK
         working-directory: apps/android
         env:
@@ -107,7 +107,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: sdkmanager 'build-tools;36.0.0'
+      - run: test -x "$ANDROID_HOME/build-tools/36.0.0/zipalign" && test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned
