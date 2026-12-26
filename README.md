@@ -26,6 +26,14 @@
 - **看结果再确认**：查看进展、工具记录、错误原因及受控网页预览，不把模型回复结束当作验收通过。
 - **保留你的控制权**：模型可在全局设置配置，也可沿用服务器 pi；审核后显式选择本地合并或合并并推送，不自动上传，也不把 Git 成功当作 CI／部署通过。
 
+## 开发版与客户端
+
+[滚动开发版](https://github.com/SatoriTours/kaiwu/releases/tag/dev)提供 Android APK 和内嵌 Web 的 Linux x64 服务器。每次成功发布都会更新同一个预发布。核对版本时请以发布说明中的提交号为准。
+
+- [Android 使用说明](apps/android/README.md)涵盖连接、任务对话和更新。开发版与正式版独立安装。
+- [构建和部署说明](docs/development/local-deployment.md)介绍如何核对 GitHub Actions 运行、选择产物及验证服务。正式版由 `vX.Y.Z` 标签触发。
+- 工作台代用户项目自动提交和推送的功能仍默认关闭。项目自身发布不会启用这项功能。
+
 ## 本地开发进展
 
 ### 工作台 V3（2026-12-02，已部署）
@@ -121,7 +129,7 @@ Web 深色模式已在本地实现：默认跟随系统并实时切换，可手�
 
 自动交付的 C2 远程执行边界已完成一批安全修复并通过限定独立复验，含配置重验、凭据环境隔离、HTTP 传输覆盖及仓库 askpass 防护；Git／交付／凭据回归与手动调用层检查通过。I1 SSH 接线及本轮 `%` 密钥路径／最终远程 URL 收尾已独立通过，三包回归与相关 race／vet 通过。C3 实际 workflow 冻结首片已独立通过：按实际 Git 对象冻结 `.github` 定义，原 `refs/replace` 绕过已用独立机器级红绿对照关闭；定向 race／vet 通过。显式检查脚本／配置文件声明保护亦经独立验收通过，含相关 Go／Web 回归、设置保存重开及桌面／手机视觉核查；只保护已声明文件，不推断传递依赖；恢复调度屏障、push 核查与 CI 计时起点已补确定性修复；独立初验发现的多 pending push 提前放行亦已修复，相关 Go 回归／race 与独立聚焦复验通过（仅 I11 子片）；非 push 写权／意图、暂停撤销及其余 CI 门禁仍开放，worker 继续禁用；本批进入提交交付，部署状态以实际入口修订号为准。[安全裁决与范围](docs/development/web-automated-delivery-review-resolution.md)。
 
-项目仍在开发中，当前优先打磨 **Web + pi** 的任务流程。桌面端（Windows / macOS / Linux，Nim + Leaf）与 Android（Kotlin / KMP / Compose）仍是目标，目前尚未提供原生客户端；Codex、自动多 Agent 编排和真实自动交付尚未开放。
+项目仍在开发中，当前优先打磨 **Web + pi** 的任务流程。Android 使用 Kotlin / KMP / Compose。桌面端（Windows / macOS / Linux，Nim + Leaf）仍是目标。Codex、自动多 Agent 编排和真实自动交付尚未开放。
 
 欢迎通过 [Issues](https://github.com/SatoriTours/kaiwu/issues) 交流问题与建议。**许可证尚未确定**，公开仓库不代表已授予使用、修改或分发许可。
 

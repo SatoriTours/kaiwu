@@ -131,20 +131,36 @@ func (s *Store) ControlDelivery(operationID, deliveryID, action, token string, e
 	next.Version++
 	var step *DeliveryStep
 	releaseQueue := false
+	if d.PendingEffect != "" && action != "pause" {
+		return Receipt{}, Conflict("上次操作结果尚未核查，不能恢复或解除隔离")
+	}
+	if action == "resume" || action == "cancel" {
+		var unresolved bool
+		if err := s.db.QueryRow("SELECT EXISTS (SELECT 1 FROM delivery_steps WHERE delivery_id=? AND json_extract(body,'$.phase') IN ('running','uncertain'))", d.ID).Scan(&unresolved); err != nil {
+			return Receipt{}, err
+		}
+		if unresolved {
+			return Receipt{}, Conflict("交付步骤仍待核查，不能恢复或解除隔离")
+		}
+	}
 	switch action {
 	case "pause":
-		if d.Phase == "blocked" || d.Phase == "paused" {
+		if d.Phase == "blocked" || d.Phase == "paused" || d.Phase == "needs_check" {
 			return Receipt{}, Conflict("当前阶段不能暂停")
 		}
 		next.Phase = "paused"
+		next.AcceptanceToken = ""
 	case "resume":
 		if d.Phase != "paused" {
 			return Receipt{}, Conflict("只有暂停中的周期可以恢复")
 		}
 		next.Phase = "local_checking"
+		next.AcceptanceToken = ""
+		next.AcceptedSHA = ""
 		next.CIDeadline = time.Time{}
 	case "cancel":
 		next.Phase = "cancelled"
+		next.HoldsTurn = false
 		next.FinishedAt = time.Now().UTC()
 		// Cancel is an explicit stop that admits the cycle never passed
 		// verification: it releases the integration lane with a warning step.

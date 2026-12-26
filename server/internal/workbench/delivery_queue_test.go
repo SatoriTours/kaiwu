@@ -245,3 +245,70 @@ func TestDeliveryQueueValidation(t *testing.T) {
 		t.Fatalf("release without a ticket failed: %v", e)
 	}
 }
+
+func TestDeliveryQueueAtomicSuccess(t *testing.T) {
+	s, p, tasks, _ := queueFixture(t)
+	d := setQueueCommon(t, s, startQ(t, s, p, tasks[0], "start-1"), t.TempDir())
+	if _, e := s.EnqueueDelivery(d.ID); e != nil {
+		t.Fatal(e)
+	}
+	if ok, e := s.AcquireDeliveryTurn(d.ID); e != nil || !ok {
+		t.Fatal(e)
+	}
+	if !deliveryQ(t, s, d.ID).HoldsTurn || !s.Snapshot().Deliveries[d.TaskID].HoldsTurn {
+		t.Error("owner not projected")
+	}
+	if _, e := s.db.Exec("CREATE TRIGGER test_fail BEFORE DELETE ON delivery_queue BEGIN SELECT RAISE(ABORT,'fixture'); END"); e != nil {
+		t.Fatal(e)
+	}
+	next := d
+	next.Phase = "succeeded"
+	if _, e := s.AdvanceDelivery(d.ID, d.Version, next, nil); e == nil {
+		t.Fatal("marked successful despite failed slot release")
+	}
+	if deliveryQ(t, s, d.ID).Phase == "succeeded" || !s.Snapshot().Deliveries[d.TaskID].HoldsTurn {
+		t.Fatal("partial success")
+	}
+	if _, e := s.db.Exec("DROP TRIGGER test_fail"); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.AdvanceDelivery(d.ID, d.Version, next, nil); e != nil {
+		t.Fatal(e)
+	}
+	if deliveryQ(t, s, d.ID).HoldsTurn || s.Snapshot().Deliveries[d.TaskID].HoldsTurn {
+		t.Fatal("terminal cycle projected as owner")
+	}
+	var count int
+	if e := s.db.QueryRow("SELECT COUNT(*) FROM delivery_queue").Scan(&count); e != nil || count != 0 {
+		t.Fatalf("leaked ticket count=%d err=%v", count, e)
+	}
+}
+
+func TestManualMergeWaitsForOtherTaskIntegration(t *testing.T) {
+	for _, first := range []string{"automatic", "manual"} {
+		t.Run(first, func(t *testing.T) {
+			s, p, tasks, _ := queueFixture(t)
+			d := setQueueCommon(t, s, startQ(t, s, p, tasks[0], "start-1"), t.TempDir())
+			if _, err := s.EnqueueDelivery(d.ID); err != nil {
+				t.Fatal(err)
+			}
+			preview := MergePreview{ID: "preview", ProjectID: p, TaskID: tasks[1], CanMerge: true}
+			req := MergeRequest{OperationID: "manual", ProjectID: p, TaskID: tasks[1], PreviewID: preview.ID, CommitMessage: "manual"}
+			if first == "automatic" {
+				if ok, err := s.AcquireDeliveryTurn(d.ID); err != nil || !ok {
+					t.Fatal(err)
+				}
+				if _, _, err := s.BeginMerge(req, preview); err == nil {
+					t.Fatal("manual operation crossed quarantined project")
+				}
+			} else {
+				if _, _, err := s.BeginMerge(req, preview); err != nil {
+					t.Fatal(err)
+				}
+				if ok, err := s.AcquireDeliveryTurn(d.ID); err != nil || ok {
+					t.Fatalf("auto overtook manual: %v %v", ok, err)
+				}
+			}
+		})
+	}
+}

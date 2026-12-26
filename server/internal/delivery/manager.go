@@ -255,13 +255,68 @@ func (m *Manager) acquirePass(ctx context.Context) error {
 }
 func (m *Manager) releasePass() { <-m.runGate }
 
+func (m *Manager) waitForCapacity(d workbench.Delivery) (workbench.Delivery, bool) {
+	next := d
+	next.WaitingCode = "session_capacity"
+	next.WaitingReason = "驻留会话已满，等待原会话可用，未消耗修复额度"
+	next.IdleSince = m.now()
+	out, err := m.store.AdvanceDelivery(d.ID, d.Version, next, nil)
+	if err != nil {
+		return d, false
+	}
+	return out, false
+}
+
+// The stage receives the updated version with a cleared marker, so its next
+// successful CAS consumes the intent. Losing that CAS leaves a durable stop.
+func (m *Manager) beginEffect(d workbench.Delivery, kind string) (workbench.Delivery, error) {
+	if d.PendingEffect != "" {
+		return d, workbench.Conflict("仍有未核查的本地操作")
+	}
+	next := d
+	next.PendingEffect = kind
+	out, err := m.store.AdvanceDelivery(d.ID, d.Version, next, nil)
+	if err != nil {
+		return d, err
+	}
+	out.PendingEffect = ""
+	return out, nil
+}
+
+func (m *Manager) stopUnresolved(d workbench.Delivery) (workbench.Delivery, error) {
+	if d.Phase == "needs_check" {
+		return d, nil
+	}
+	next := d
+	next.Phase = "needs_check"
+	next.BlockCode = "recovery_uncertain"
+	next.BlockReason = "上次操作结果未知，未自动重放：" + d.PendingEffect
+	next.AcceptanceToken = ""
+	out, err := m.store.AdvanceDelivery(d.ID, d.Version, next, nil)
+	if err == nil {
+		m.dropLease(d.ID, false)
+	}
+	return out, err
+}
+
 // step runs the next side-effect chain of one delivery. cont=true means a
 // stage was persisted and the chain should continue (paced).
 func (m *Manager) step(d workbench.Delivery) (out workbench.Delivery, cont bool) {
 	out = d
+	if d.PendingEffect != "" {
+		stopped, err := m.stopUnresolved(d)
+		if err != nil {
+			return d, false
+		}
+		return stopped, false
+	}
 	if !sideEffectPhase(d.Phase) {
 		// awaiting_acceptance/blocked/paused/needs_check are passive; the
 		// explicit user commands and recovery own them.
+		return d, false
+	}
+	fresh, err := m.store.Delivery(d.ID)
+	if err != nil || fresh.Version != d.Version || fresh.Phase != d.Phase {
 		return d, false
 	}
 	if code, reason := m.gateCode(d); code != "" {
@@ -278,6 +333,14 @@ func (m *Manager) step(d workbench.Delivery) (out workbench.Delivery, cont bool)
 			return m.block(d, code, reason)
 		}
 	}
+	if d.WaitingCode == "session_capacity" {
+		release, ok := m.cfg.Agent.ReserveDeliverySession(m.store.Snapshot().Tasks[d.TaskID].ConversationID)
+		if !ok {
+			return d, false
+		}
+		defer release()
+		endIdle(&d, m.now())
+	}
 	if d.WaitingCode != "" {
 		next := d
 		// Closing a user-answer wait settles its excluded window before the
@@ -291,6 +354,12 @@ func (m *Manager) step(d workbench.Delivery) (out workbench.Delivery, cont bool)
 		// Re-enter the chain with the cleared cycle; the next pass runs the
 		// real stage on the same delivery row.
 		return cleared, true
+	}
+	if !d.IdleSince.IsZero() && d.Phase != "preparing_integration" {
+		endIdle(&d, m.now())
+	}
+	if activeExpired(d, m.now()) {
+		return m.block(d, "repair_deadline", "自动交付活动时间已用完，请人工核查")
 	}
 	switch d.Phase {
 	case "queued":
@@ -473,6 +542,17 @@ func closeUserWait(d *workbench.Delivery, at time.Time) {
 	d.WaitingSince = time.Time{}
 }
 
+func endIdle(d *workbench.Delivery, now time.Time) {
+	if !d.IdleSince.IsZero() && now.After(d.IdleSince) {
+		d.WaitExcludedMillis += now.Sub(d.IdleSince).Milliseconds()
+	}
+	d.IdleSince = time.Time{}
+}
+
+func activeExpired(d workbench.Delivery, now time.Time) bool {
+	return d.ActiveLimitSeconds > 0 && activeElapsed(d, now) >= dms(d.ActiveLimitSeconds)
+}
+
 // activeElapsed is the AI-active duration of one cycle: total wall time since
 // the frozen ActiveSince minus completed and in-flight user waits.
 func activeElapsed(d workbench.Delivery, now time.Time) time.Duration {
@@ -482,6 +562,9 @@ func activeElapsed(d workbench.Delivery, now time.Time) time.Duration {
 	elapsed := now.Sub(d.ActiveSince) - time.Duration(d.WaitExcludedMillis)*time.Millisecond
 	if userWaitCode(d.WaitingCode) && !d.WaitingSince.IsZero() {
 		elapsed -= now.Sub(d.WaitingSince)
+	}
+	if !d.IdleSince.IsZero() && now.After(d.IdleSince) {
+		elapsed -= now.Sub(d.IdleSince)
 	}
 	return elapsed
 }
@@ -522,6 +605,7 @@ func (m *Manager) block(d workbench.Delivery, code, reason string) (workbench.De
 	m.dropLease(d.ID, false)
 	next := d
 	next.Phase = "blocked"
+	next.AcceptanceToken = ""
 	next.BlockCode = code
 	next.BlockReason = reason
 	out, err := m.store.AdvanceDelivery(d.ID, d.Version, next, nil)
@@ -531,19 +615,23 @@ func (m *Manager) block(d workbench.Delivery, code, reason string) (workbench.De
 	return out, false
 }
 
-func (m *Manager) dropLease(deliveryID string, safe bool) {
+func (m *Manager) dropLease(deliveryID string, safe bool) error {
 	m.mu.Lock()
 	l := m.leases[deliveryID]
 	delete(m.leases, deliveryID)
 	m.mu.Unlock()
 	if l != nil {
-		_ = l.Release(safe)
+		return l.Release(safe)
 	}
+	return nil
 }
 
 // holdLease stores a freshly acquired lease; releases stay explicit.
 func (m *Manager) holdLease(deliveryID string, l agent.DeliveryLease) {
 	m.mu.Lock()
+	if m.leases == nil {
+		m.leases = map[string]agent.DeliveryLease{}
+	}
 	m.leases[deliveryID] = l
 	m.mu.Unlock()
 }

@@ -28,6 +28,7 @@ func (SystemClock) After(d time.Duration) <-chan time.Time { return time.After(d
 // bounded repair dispatch. It never lets delivery import the agent
 // manager's runtime details.
 type AgentPort interface {
+	ReserveDeliverySession(conversationID string) (func(), bool)
 	Send(conversationID, messageID string) error
 	AcquireDeliveryLease(ctx context.Context, deliveryID, scope string) (agent.DeliveryLease, error)
 	DispatchRepair(ctx context.Context, deliveryID, jobID string) error

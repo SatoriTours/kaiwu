@@ -27,11 +27,12 @@ import (
 	"github.com/SatoriTours/kaiwu/server/internal/workbench"
 )
 
-// buildDelivery assembles the automated-delivery worker from the service
-// credentials. Without API and Git credentials the feature stays disabled and
-// the basic server still starts; there is no fake-endpoint switch in
-// production.
+// Credentials for manual review never implicitly authorize a background worker.
+// A server operator must opt in separately from per-project authorization.
 func buildDelivery(ctx context.Context, dataDir string, store *workbench.Store, agentPort delivery.AgentPort) (*delivery.Manager, error) {
+	if os.Getenv("KAIWU_AUTOMATED_DELIVERY") != "1" {
+		return nil, nil
+	}
 	gh := config.LoadGitHub(os.LookupEnv)
 	sshAgent := gh.SSHAgentAllowed && os.Getenv("SSH_AUTH_SOCK") != ""
 	if gh.APIToken == "" || (gh.GitToken == "" && gh.SSHKey == "" && !sshAgent) {

@@ -15,6 +15,18 @@ SCRIPTS_DIR=$(dirname "$TESTS_DIR")
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/kaiwu-deploy-test.XXXXXX")
 trap 'rm -rf "$ROOT"' EXIT
 export FAKE_LOG_DIR=$ROOT/log
+# Compose the real archive gate and remote activation in an isolated fixture.
+# The production downloader is tested separately with a fake gh.
+cp -R "$SCRIPTS_DIR" "$ROOT/scripts" || exit 1
+SCRIPTS_DIR=$ROOT/scripts
+cat >"$SCRIPTS_DIR/lib/actions.sh" <<'SH'
+download_candidate() {
+	remote_run prepare >/dev/null || kaiwu_die "测试目标不可达"
+	remote_run mark testing "$sha" >/dev/null || kaiwu_die "测试状态不可写"
+	build_archive
+}
+verify_candidate() { return 0; }
+SH
 export HOME=$ROOT/home
 export XDG_CONFIG_HOME=$ROOT/home/.config
 # All deploy-side mktemp activity must land here so leaks are observable.
@@ -450,6 +462,7 @@ DEPLOY_HEALTH_TIMEOUT=5
 DEPLOY_LOCK_TIMEOUT=${2:-5}
 DEPLOY_BROWSER_TESTS=0
 DEPLOY_REMOTE_PATH=
+DEPLOY_REMOTE_NODE=$(command -v node)
 EOF
 }
 write_config "$CONFIG"
@@ -555,7 +568,11 @@ export FAKE_CURL_REVISION=$sha1
 export FAKE_TREE_LOG=$ROOT/tree.log
 : >"$FAKE_TREE_LOG"
 run_hook committed refs/heads/main 0000000000000000000000000000000000000000 "$sha1" >/dev/null 2>&1
-expect_exit "主分支提交触发成功部署" "$?" 0
+expect_exit "旧钩子正常退出" "$?" 0
+expect_eq "主分支提交不再触发本地构建" "$(calls "$FAKE_LOG_DIR/go.calls")" 0
+expect_eq "主分支提交不再连接目标" "$(calls "$FAKE_LOG_DIR/ssh.calls")" 0
+run_deploy >/dev/null 2>&1
+expect_exit "已验收产物手动部署" "$?" 0
 expect_eq "成功状态记录" "$(attempt_status)" succeeded
 expect_eq "成功尝试修订号" "$(attempt_revision)" "$sha1"
 expect_eq "激活修订号" "$(activation_revision)" "$sha1"
@@ -852,7 +869,7 @@ expect_eq "缺少浏览器时不执行前端与浏览器步骤" "$before" "$afte
 CFG_BROWSER=$REPO/.kaiwu/browser.conf
 write_config "$CFG_BROWSER"
 sed -i 's/^DEPLOY_BROWSER_TESTS=0$/DEPLOY_BROWSER_TESTS=1/' "$CFG_BROWSER"
-printf 'DEPLOY_CHROMIUM=/usr/bin/chromium\nDEPLOY_BROWSER_PORTS=19331,19332,19441\n' >>"$CFG_BROWSER"
+printf 'DEPLOY_CHROMIUM=/bin/true\nDEPLOY_BROWSER_PORTS=19331,19332,19441\n' >>"$CFG_BROWSER"
 : >"$FAKE_LOG_DIR/pwports"
 run_cfg "$CFG_BROWSER" >/dev/null 2>&1
 expect_exit "配置独立端口后浏览器门禁通过" "$?" 0
@@ -874,7 +891,7 @@ expect_eq "浏览器门禁成功后激活候选" "$(activation_revision)" "$shaB
 CFG_BUSY=$REPO/.kaiwu/busy.conf
 write_config "$CFG_BUSY"
 sed -i 's/^DEPLOY_BROWSER_TESTS=0$/DEPLOY_BROWSER_TESTS=1/' "$CFG_BUSY"
-printf 'DEPLOY_CHROMIUM=/usr/bin/chromium\nDEPLOY_BROWSER_PORTS=19451,19332,19441\n' >>"$CFG_BUSY"
+printf 'DEPLOY_CHROMIUM=/bin/true\nDEPLOY_BROWSER_PORTS=19451,19332,19441\n' >>"$CFG_BUSY"
 python3 -m http.server 19451 --bind 127.0.0.1 >/dev/null 2>&1 &
 busy_pid=$!
 sleep 0.6
@@ -986,7 +1003,7 @@ shaV0=$(commit_sha)
 CFG_VER=$REPO/.kaiwu/version.conf
 write_config "$CFG_VER"
 sed -i 's/^DEPLOY_BROWSER_TESTS=0$/DEPLOY_BROWSER_TESTS=1/' "$CFG_VER"
-printf 'DEPLOY_CHROMIUM=/usr/bin/chromium\nDEPLOY_BROWSER_PORTS=19331,19332,19441\nDEPLOY_VERSION_BROWSER_PORT=19451\n' >>"$CFG_VER"
+printf 'DEPLOY_CHROMIUM=/bin/true\nDEPLOY_BROWSER_PORTS=19331,19332,19441\nDEPLOY_VERSION_BROWSER_PORT=19451\n' >>"$CFG_VER"
 export FAKE_CURL_REVISION=$shaV0
 : >"$FAKE_LOG_DIR/pwports"
 run_cfg "$CFG_VER" >/dev/null 2>&1
@@ -1077,7 +1094,7 @@ export FAKE_CURL_REVISION=$shaN
 CFG_ARCH=$REPO/.kaiwu/archive.conf
 write_config "$CFG_ARCH"
 sed -i 's/^DEPLOY_BROWSER_TESTS=0$/DEPLOY_BROWSER_TESTS=1/' "$CFG_ARCH"
-printf 'DEPLOY_CHROMIUM=/usr/bin/chromium\nDEPLOY_BROWSER_PORTS=19531,19532,19541\nDEPLOY_VERSION_BROWSER_PORT=19551\n' >>"$CFG_ARCH"
+printf 'DEPLOY_CHROMIUM=/bin/true\nDEPLOY_BROWSER_PORTS=19531,19532,19541\nDEPLOY_VERSION_BROWSER_PORT=19551\n' >>"$CFG_ARCH"
 : >"$FAKE_LOG_DIR/npm.calls"
 : >"$FAKE_LOG_DIR/go.calls"
 run_cfg "$CFG_ARCH" >/dev/null 2>&1

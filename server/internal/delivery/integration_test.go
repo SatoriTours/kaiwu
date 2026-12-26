@@ -129,3 +129,28 @@ func countMainPushes(pushes []string) int {
 	}
 	return n
 }
+
+func TestMainMustStillMatchPassedRun(t *testing.T) {
+	m := newMachine(t, true)
+	m.finishRound(happyReport())
+	d := m.waitPhase(t, "awaiting_acceptance")
+	m.ci.setOpen(false, false, true, false)
+	if _, e := m.manager.Accept(context.Background(), "accept", d.ID, d.AcceptanceToken, d.Version); e != nil {
+		t.Fatal(e)
+	}
+	m.waitPhase(t, "main_ci")
+	m.remote.inject(strings.Repeat("9", 40), "refs/heads/main")
+	m.ci.setOpen(false, false, false, false)
+	end := time.Now().Add(5 * time.Second)
+	for time.Now().Before(end) {
+		m.clock.advance(time.Millisecond)
+		d = *m.mustDelivery()
+		if d.Phase != "main_ci" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if d.Phase != "blocked" || d.BlockCode != "main_remote_changed" || !d.HoldsTurn {
+		t.Fatalf("after ref moved: %s/%s owner=%v", d.Phase, d.BlockCode, d.HoldsTurn)
+	}
+}

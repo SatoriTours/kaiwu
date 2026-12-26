@@ -6,15 +6,55 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SatoriTours/kaiwu/server/internal/agent"
 	"github.com/SatoriTours/kaiwu/server/internal/githubactions"
 	"github.com/SatoriTours/kaiwu/server/internal/gitops"
 	"github.com/SatoriTours/kaiwu/server/internal/workbench"
 )
 
-// gitRunnerFunc runs candidate-commit Git commands without extra process
-// tracking: the delivery worker already holds the task write lease.
-var gitRunnerFunc gitops.Runner = func(ctx context.Context, dir string, args ...string) (string, error) {
-	return gitops.Run(ctx, dir, nil, args...)
+// A stage can spend minutes checking code. Verify the current grant again
+// for every command, including add and commit, before recording its PID.
+func (m *Manager) gitWriter(d workbench.Delivery, lease agent.DeliveryLease) gitops.Runner {
+	return func(ctx context.Context, dir string, args ...string) (string, error) {
+		if err := m.authorizeWrite(d); err != nil {
+			return "", err
+		}
+		if err := lease.Attempt(); err != nil {
+			return "", err
+		}
+		return gitops.Run(ctx, dir, lease.Started, args...)
+	}
+}
+
+func (m *Manager) authorizeWrite(d workbench.Delivery) error {
+	fresh, err := m.store.Delivery(d.ID)
+	if err != nil || fresh.Version != d.Version || fresh.Phase != d.Phase || !sideEffectPhase(fresh.Phase) {
+		return workbench.Conflict("交付阶段已变化")
+	}
+	if code, reason := m.gateCode(d); code != "" {
+		return workbench.Conflict(reason)
+	}
+	return nil
+}
+
+type checkedLease struct {
+	agent.DeliveryLease
+	check func() error
+}
+
+func (l checkedLease) Attempt() error {
+	if err := l.check(); err != nil {
+		return err
+	}
+	return l.DeliveryLease.Attempt()
+}
+func (l checkedLease) NoProcess() {
+	if f, ok := l.DeliveryLease.(interface{ NoProcess() }); ok {
+		f.NoProcess()
+	}
+}
+func (m *Manager) guardedLease(d workbench.Delivery, l agent.DeliveryLease) agent.DeliveryLease {
+	return checkedLease{l, func() error { return m.authorizeWrite(d) }}
 }
 
 func dms(seconds int64) time.Duration { return time.Second * time.Duration(seconds) }
@@ -57,6 +97,11 @@ func (m *Manager) stageQueued(d workbench.Delivery) (workbench.Delivery, bool) {
 	d.ProtectedFingerprint = frozen
 	var dispatch *workbench.DeliveryStep
 	if !m.dispatchedBefore(d.ID) {
+		release, ok := m.cfg.Agent.ReserveDeliverySession(t.ConversationID)
+		if !ok {
+			return m.waitForCapacity(d)
+		}
+		defer release()
 		dispatch = &workbench.DeliveryStep{
 			ID:               stepID(),
 			DeliveryID:       d.ID,
@@ -69,6 +114,9 @@ func (m *Manager) stageQueued(d workbench.Delivery) (workbench.Delivery, bool) {
 		sent, err := m.store.AdvanceDelivery(d.ID, d.Version, seeded, dispatch)
 		if err != nil {
 			return d, false
+		}
+		if err = m.authorizeWrite(sent); err != nil {
+			return m.block(sent, "dispatch_refused", err.Error())
 		}
 		if err = m.cfg.Agent.Send(t.ConversationID, d.RoundID); err != nil {
 			// sent is the version after the durable intent. Blocking with the
@@ -92,7 +140,7 @@ func (m *Manager) stageQueued(d workbench.Delivery) (workbench.Delivery, bool) {
 		next.BaseMainSHA = localMain
 	}
 	next.LocalMainSHA = localMain
-	next.TriggerDeadline = m.now().Add(dms(d.Policy.TriggerSeconds))
+
 	next.ActiveSince = m.now()
 	out, err := m.store.AdvanceDelivery(d.ID, d.Version, next, dispatch)
 	if err != nil {
@@ -150,7 +198,12 @@ func (m *Manager) stageLocalChecking(d workbench.Delivery) (workbench.Delivery, 
 	if code, reason := m.verifyWorkflowTree(d, x.Workspace, cand.Tree); code != "" {
 		return m.block(d, code, reason)
 	}
-	ev, err := RunChecks(m.ctx, x, d.Policy.Checks, lease)
+	d, err = m.beginEffect(d, "local_checks_and_commit")
+	if err != nil {
+		m.dropLease(d.ID, true)
+		return d, false
+	}
+	ev, err := RunChecks(m.ctx, x, d.Policy.Checks, m.guardedLease(d, lease))
 	if leaseRefused(err) {
 		return m.block(d, "writer_busy", "写入租约拒绝运行检查")
 	}
@@ -163,7 +216,7 @@ func (m *Manager) stageLocalChecking(d workbench.Delivery) (workbench.Delivery, 
 		// A failed local gate enters the same bounded repair loop as CI; the
 		// failed candidate stays the reference, a direct push never happens.
 		if err != nil {
-			ev.Summary = clipRunes(ev.Summary+"\n环境失败："+err.Error(), workbench.RepairSummaryLimit)
+			return m.block(d, "check_environment", err.Error())
 		}
 		return m.repair(d, githubactions.FailureEvidence{Code: "failure", Fingerprint: ev.Fingerprint}, &ev)
 	}
@@ -175,7 +228,7 @@ func (m *Manager) stageLocalChecking(d workbench.Delivery) (workbench.Delivery, 
 		// Committing without valid change would create an empty commit;
 		// the candidate SHA stays the current HEAD and flows straight to
 		// the same verified push.
-		sha, err := gitops.CommitCandidate(m.ctx, x, cand, commitMessage(d), p.CommitName, p.CommitEmail, gitRunnerFunc)
+		sha, err := gitops.CommitCandidate(m.ctx, x, cand, commitMessage(d), p.CommitName, p.CommitEmail, m.gitWriter(d, lease))
 		if err != nil {
 			return m.block(d, "commit_unverified", "候选提交未确认，已保留工作区："+err.Error())
 		}
@@ -259,7 +312,16 @@ func (m *Manager) stagePushingTask(d workbench.Delivery) (workbench.Delivery, bo
 	if crashAt("after-task-intent") {
 		return d, false
 	}
-	sha, err := m.cfg.Remote.Push(m.ctx, x.Workspace, target, d.CandidateSHA, target.TaskRef, d.Policy.GitCredentialRef, m.leaseFor(d.ID))
+	lease := m.leaseFor(d.ID)
+	if lease == nil {
+		acquired, e := m.cfg.Agent.AcquireDeliveryLease(m.ctx, d.ID, "task")
+		if e != nil {
+			return m.block(d, "writer_busy", "无法恢复推送写入权，请人工核查")
+		}
+		m.holdLease(d.ID, acquired)
+		lease = acquired
+	}
+	sha, err := m.cfg.Remote.Push(m.ctx, x.Workspace, target, d.CandidateSHA, target.TaskRef, d.Policy.GitCredentialRef, m.guardedLease(d, lease))
 	if err != nil {
 		return m.block(d, "push_unverified", "任务分支推送未确认成功："+err.Error())
 	}
@@ -269,6 +331,8 @@ func (m *Manager) stagePushingTask(d workbench.Delivery) (workbench.Delivery, bo
 	next := d
 	next.Phase = "task_ci"
 	next.CIDeadline = intent.StartedAt.Add(dms(d.Policy.CISeconds))
+	next.TriggerDeadline = intent.StartedAt.Add(dms(d.Policy.TriggerSeconds))
+	next.CIRetryAt = time.Time{}
 	if d.Policy.RequireAcceptance {
 		// Every push mints a fresh token: a changed candidate invalidates the
 		// previous acceptance instead of reusing a stale one.
@@ -294,17 +358,74 @@ func (m *Manager) stagePushingTask(d workbench.Delivery) (workbench.Delivery, bo
 	return out, true
 }
 
+// Both remote calls can consume the remaining budget. Recheck before
+// accepting CI evidence and before releasing the integration lane.
+func (m *Manager) ciExpired(d workbench.Delivery, now time.Time) (workbench.Delivery, bool) {
+	if activeExpired(d, now) {
+		out, _ := m.block(d, "repair_deadline", "自动交付活动时间已用完，请人工核查")
+		return out, true
+	}
+	if !d.CIDeadline.IsZero() && !now.Before(d.CIDeadline) {
+		out, _ := m.block(d, "ci_deadline", "CI 门禁超出预算")
+		return out, true
+	}
+	return d, false
+}
+
+// Back off transient failures without granting extra CI time. A restart
+// reads the same retry instant and deadlines from the delivery row.
+func (m *Manager) deferCI(d workbench.Delivery, obs githubactions.Observation) (workbench.Delivery, bool) {
+	now := m.now()
+	if out, expired := m.ciExpired(d, now); expired {
+		return out, true
+	}
+	if obs.State == githubactions.StateWaiting && !d.TriggerDeadline.IsZero() && !now.Before(d.TriggerDeadline) {
+		required := d.Policy.TaskWorkflows
+		if d.Phase == "main_ci" {
+			required = d.Policy.MainWorkflows
+		}
+		if len(obs.Runs) < len(required) {
+			out, _ := m.block(d, "ci_trigger_deadline", "未在触发期限内观察到所有必需工作流")
+			return out, true
+		}
+	}
+	if obs.State != githubactions.StateBlocked {
+		return d, false
+	}
+	switch obs.Code {
+	case "network_error", "server_error", "rate_limited":
+		delay := time.Until(obs.RetryAt)
+		if delay < rescanInterval {
+			delay = rescanInterval
+		}
+		next := d
+		next.CIRetryAt = now.Add(delay)
+		out, err := m.store.AdvanceDelivery(d.ID, d.Version, next, nil)
+		if err != nil {
+			return d, true
+		}
+		return out, true
+	}
+	return d, false
+}
+
 // stageTaskCI is passive: it observes the exact task gate, records changing
 // evidence and only advances on a proven pass. Waiting never claims result
 // and never writes a terminal state.
 func (m *Manager) stageTaskCI(d workbench.Delivery) (workbench.Delivery, bool) {
 	now := m.now()
-	if !d.CIDeadline.IsZero() && now.After(d.CIDeadline) {
-		return m.block(d, "ci_deadline", "任务 CI 门禁超出预算")
+	if out, expired := m.ciExpired(d, now); expired {
+		return out, false
+	}
+	if now.Before(d.CIRetryAt) {
+		return d, false
 	}
 	obs, err := m.cfg.Actions.Observe(m.ctx, m.taskGate(d))
 	if err != nil {
 		return m.block(d, "ci_protocol_error", "CI 观察协议错误："+err.Error())
+	}
+	if out, handled := m.deferCI(d, obs); handled {
+		return out, false
 	}
 	sig := ciSignature(obs.Runs)
 	changed := sig != m.lastCI[d.ID]
@@ -329,6 +450,7 @@ func (m *Manager) stageTaskCI(d workbench.Delivery) (workbench.Delivery, bool) {
 		// Both modes enter the integration lane: the acceptance gate decides
 		// whether a human reviews the final candidate before the main write.
 		next.Phase = "preparing_integration"
+		next.IdleSince = m.now()
 		ci := workbench.DeliveryStep{
 			ID:               stepID(),
 			DeliveryID:       d.ID,
@@ -338,6 +460,9 @@ func (m *Manager) stageTaskCI(d workbench.Delivery) (workbench.Delivery, bool) {
 			BeforeSHA:        d2.CandidateSHA,
 			Summary:          "任务分支 CI 门禁通过",
 			ExitKnown:        true,
+		}
+		if out, expired := m.ciExpired(d2, m.now()); expired {
+			return out, false
 		}
 		out, err := m.store.AdvanceDelivery(d.ID, d2.Version, next, &ci)
 		if err != nil {

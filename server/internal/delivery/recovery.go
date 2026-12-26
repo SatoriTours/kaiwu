@@ -164,6 +164,10 @@ func (m *Manager) Recover(ctx context.Context) error {
 // recoverOne resolves the interrupted windows of one cycle. A live gate
 // failure (revoked authorization, changed policy) blocks instead of resuming.
 func (m *Manager) recoverOne(ctx context.Context, d workbench.Delivery) error {
+	if d.PendingEffect != "" {
+		_, err := m.stopUnresolved(d)
+		return err
+	}
 	if code, reason := m.gateCode(d); code != "" {
 		next := d
 		next.Phase, next.BlockCode, next.BlockReason = "blocked", code, reason
@@ -333,6 +337,16 @@ func (m *Manager) backfillObserved(d workbench.Delivery, step workbench.Delivery
 		next.CandidateSHA = rec.AfterSHA
 	default:
 		return d, nil
+	}
+	if step.Kind == "push_task" || step.Kind == "push_main" {
+		next.TriggerDeadline = step.StartedAt.Add(dms(d.Policy.TriggerSeconds))
+		if d.Phase == next.Phase && !d.TriggerDeadline.IsZero() && d.TriggerDeadline.Before(next.TriggerDeadline) {
+			next.TriggerDeadline = d.TriggerDeadline
+		}
+	}
+	// Recording a receipt is not authorization to resume a paused worker.
+	if d.Phase == "paused" || d.Phase == "blocked" || d.Phase == "needs_check" {
+		next = d
 	}
 	// Duplicate observed records cannot extend a CI window already restored
 	// by an earlier same-stage intent. A different CI stage gets its own budget.

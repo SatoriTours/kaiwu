@@ -381,6 +381,7 @@ func postJSON(t *testing.T, client *http.Client, raw, cookie, body string) (int,
 // the snapshot; and shutdown releases the store after the delivery worker.
 func TestDeliveryAppLifecycle(t *testing.T) {
 	t.Run("credentials wire delivery before traffic", func(t *testing.T) {
+		t.Setenv("KAIWU_AUTOMATED_DELIVERY", "1")
 		t.Setenv("KAIWU_GITHUB_API_TOKEN", strings.Repeat("a", 40))
 		t.Setenv("KAIWU_GITHUB_GIT_TOKEN", strings.Repeat("b", 40))
 		dir := t.TempDir()

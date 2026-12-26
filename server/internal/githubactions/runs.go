@@ -40,6 +40,7 @@ type runRow struct {
 	HeadBranch string    `json:"head_branch"`
 	HeadSHA    string    `json:"head_sha"`
 	WorkflowID int64     `json:"workflow_id"`
+	Repository *repoBody `json:"repository"`
 	CreatedAt  time.Time `json:"created_at"`
 	HTMLURL    string    `json:"html_url"`
 }
@@ -66,11 +67,13 @@ func newer(a, b runRow) bool {
 
 // runsForWorkflow lists runs of one workflow with SHA and branch filters,
 // verifying every row client-side. complete is false when pagination was
-// exhausted without proving the full result set; reused reports whether the
-// last page was served from a 304 cache hit.
+// exhausted without proving the full result set; reused reports whether
+// any page was served from a 304 cache hit.
 func (c *Client) runsForWorkflow(ctx context.Context, key RunKey, workflowID int64) (rows []runRow, complete bool, reused bool, err error) {
 	const pathFmt = "/repos/%s/%s/actions/workflows/%d/runs"
 	base := fmt.Sprintf(pathFmt, key.Owner, key.Repo, workflowID)
+	seen := make(map[int64]bool)
+	total := -1
 	for p := 1; p <= maxPages; p++ {
 		query := url.Values{
 			"head_sha": {key.SHA},
@@ -90,7 +93,17 @@ func (c *Client) runsForWorkflow(ctx context.Context, key RunKey, workflowID int
 		if e := decode(resp.content, &body); e != nil {
 			return nil, false, false, e
 		}
+		if p == 1 {
+			total = body.TotalCount
+		}
+		if body.TotalCount != total {
+			return nil, false, false, nil
+		}
 		for _, row := range body.Runs {
+			if row.ID <= 0 || row.RunAttempt <= 0 || row.CreatedAt.IsZero() || row.WorkflowID != workflowID || seen[row.ID] || (row.Repository != nil && row.Repository.ID != key.RepositoryID) {
+				return nil, false, false, &APIError{State: StateBlocked, Code: "run_mismatch"}
+			}
+			seen[row.ID] = true
 			// Never trust server-side filters alone.
 			if row.Event != "push" || row.HeadSHA != key.SHA || row.HeadBranch != key.Branch {
 				continue
@@ -99,9 +112,9 @@ func (c *Client) runsForWorkflow(ctx context.Context, key RunKey, workflowID int
 		}
 		next := parsePage(resp.header).next
 		if next == 0 {
-			return rows, true, reused, nil
+			return rows, len(seen) == total, reused, nil
 		}
-		if p == maxPages {
+		if next != p+1 || p == maxPages {
 			return rows, false, reused, nil
 		}
 	}
@@ -133,10 +146,6 @@ func (c *Client) Observe(ctx context.Context, key RunKey) (Observation, error) {
 		if !complete {
 			return Observation{State: StateBlocked, Code: "pagination_incomplete"}, nil
 		}
-		if reused {
-			// A 304 only proves nothing changed: never a new success.
-			return Observation{State: StateWaiting, Code: "not_modified", RetryAt: waitAt}, nil
-		}
 		if len(rows) == 0 {
 			waiting = "no_matching_run"
 			continue
@@ -155,14 +164,11 @@ func (c *Client) Observe(ctx context.Context, key RunKey) (Observation, error) {
 			WorkflowID: wf.ID, RunID: current.ID, Attempt: current.RunAttempt,
 			Jobs: map[string]string{}, ObservedAt: now,
 		}
-		switch current.Status {
-		case "completed":
-		case "", "queued", "in_progress", "waiting", "requested", "pending":
+		if current.Status != "completed" {
 			waiting = "not_completed"
-			result.Runs = append(result.Runs, ci)
-			continue
-		default:
-			waiting = "not_completed"
+			if reused {
+				waiting = "not_modified"
+			}
 			result.Runs = append(result.Runs, ci)
 			continue
 		}
@@ -176,22 +182,24 @@ func (c *Client) Observe(ctx context.Context, key RunKey) (Observation, error) {
 				}
 				return Observation{State: StateBlocked, Code: "protocol_error"}, e
 			}
+			if !complete {
+				return Observation{State: StateBlocked, Code: "pagination_incomplete"}, nil
+			}
 			ci.Jobs = jobMap(jobs)
 			if state == StatePassed {
-				if !complete {
-					return Observation{State: StateBlocked, Code: "pagination_incomplete"}, nil
-				}
 				state, code, repairable = gateJobs(wf, jobs)
 			}
 		}
 		result.Runs = append(result.Runs, ci)
 		switch state {
+		case StateWaiting:
+			waiting = code
 		case StateBlocked:
 			if blocked == "" {
 				blocked = code
 			}
 		case StateFailed:
-			if failed == "" {
+			if failed == "" || !repairable {
 				failed = code
 				if !repairable {
 					failed += ":not_repairable"

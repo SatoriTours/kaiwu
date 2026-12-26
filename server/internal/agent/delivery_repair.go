@@ -6,6 +6,34 @@ import (
 	"github.com/SatoriTours/kaiwu/server/internal/workbench"
 )
 
+// Count a reserved slot only while the original conversation has no
+// instance. Other conversations cannot consume it between claim and Send.
+func (m *Manager) sessionAvailable(id string) bool {
+	if m.instances[id] != nil || m.deliverySlots[id] {
+		return true
+	}
+	used := len(m.instances)
+	for key := range m.deliverySlots {
+		if m.instances[key] == nil {
+			used++
+		}
+	}
+	return used < 8
+}
+
+func (m *Manager) ReserveDeliverySession(id string) (func(), bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.deliverySlots[id] || !m.sessionAvailable(id) {
+		return nil, false
+	}
+	if m.deliverySlots == nil {
+		m.deliverySlots = map[string]bool{}
+	}
+	m.deliverySlots[id] = true
+	return func() { m.mu.Lock(); defer m.mu.Unlock(); delete(m.deliverySlots, id) }, true
+}
+
 // DispatchRepair claims one bounded repair job and sends its system prompt to
 // the delivery's original conversation. Claim is the idempotent admission; a
 // repeated dispatch of the same job never re-charges the budget and never

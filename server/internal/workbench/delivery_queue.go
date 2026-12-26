@@ -29,6 +29,39 @@ func deliveryLaneKeys(d Delivery) (common, remote string, err error) {
 	return common, remote, nil
 }
 
+// The same store lock serializes manual admission and automatic turn acquisition.
+// A manual push may use the SSH spelling of the same GitHub repository.
+func (s *Store) mergeSharesLane(project string, remote string, d Delivery) bool {
+	if d.ProjectID == project || s.state.Projects[d.ProjectID].Path == s.state.Projects[project].Path {
+		return true
+	}
+	if remote == "" {
+		return false
+	}
+	canonical, err := CanonicalGitHubURL(remote)
+	if err != nil {
+		return false
+	}
+	r := d.Policy.Repository
+	return strings.HasSuffix(strings.ToLower(canonical), strings.ToLower("/"+r.Owner+"/"+r.Name+".git"))
+}
+
+func (s *Store) checkManualLane(project, remote string) error {
+	for _, summary := range s.state.Deliveries {
+		if !summary.HoldsTurn {
+			continue
+		}
+		d, err := s.deliveryLocked(summary.ID)
+		if err != nil {
+			return err
+		}
+		if s.mergeSharesLane(project, remote, d) {
+			return Conflict("主分支由自动交付占用，请等待核验完成")
+		}
+	}
+	return nil
+}
+
 // EnqueueDelivery records one waiting ticket for an active cycle and returns
 // its stable FIFO number. Enqueueing an already queued cycle returns the
 // existing ticket instead of minting another place in line.
@@ -109,6 +142,11 @@ func (s *Store) AcquireDeliveryTurn(deliveryID string) (bool, error) {
 	if !DeliveryActive(d.Phase) {
 		return false, Conflict("交付周期已结束，不能取得集成轮次")
 	}
+	for _, op := range s.state.Merges {
+		if MergeActive(op.Phase) && s.mergeSharesLane(op.ProjectID, op.Freeze().RemoteURL, d) {
+			return false, nil
+		}
+	}
 	// FIFO is per lane: any ticket ahead of this one on the same clone or the
 	// same remote main keeps the turn, whether it is still waiting or already
 	// integrating.
@@ -121,6 +159,9 @@ func (s *Store) AcquireDeliveryTurn(deliveryID string) (bool, error) {
 		return false, nil
 	}
 	next := clone(s.state)
+	summary := next.Deliveries[d.TaskID]
+	summary.HoldsTurn = true
+	next.Deliveries[d.TaskID] = summary
 	err = s.persistWith(next, "", "", Receipt{}, func(tx *sql.Tx) error {
 		r, e := tx.Exec("UPDATE delivery_queue SET owner=1 WHERE delivery_id=? AND owner=0", deliveryID)
 		if e != nil {
@@ -184,6 +225,7 @@ func (s *Store) ReleaseDeliveryTurn(deliveryID string, allowUnverified bool) err
 	if err != nil {
 		return err
 	}
+	d.HoldsTurn = false
 	summary, err := s.deliverySummary(d, prepared, nil)
 	if err != nil {
 		return err

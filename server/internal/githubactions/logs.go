@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/SatoriTours/kaiwu/server/internal/workbench"
@@ -30,7 +31,7 @@ var ghTokenPattern = regexp.MustCompile(`gh[posr]_[A-Za-z0-9]{36,255}|github_pat
 // observation must be failed with a recorded run, attempt and conclusion.
 func (c *Client) Failure(ctx context.Context, key RunKey, observation Observation) (FailureEvidence, error) {
 	ev := FailureEvidence{}
-	run, ok := failedRun(observation)
+	run, required, ok := failedRun(key, observation)
 	if !ok {
 		return ev, &APIError{State: StateBlocked, Code: "no_failed_run", err: fmt.Errorf("没有可取证的失败运行")}
 	}
@@ -41,7 +42,7 @@ func (c *Client) Failure(ctx context.Context, key RunKey, observation Observatio
 	if !complete {
 		return ev, &APIError{State: StateBlocked, Code: "pagination_incomplete"}
 	}
-	jobID := firstFailedJob(jobs)
+	jobID := firstFailedJob(jobs, required)
 	if jobID == 0 {
 		return ev, &APIError{State: StateBlocked, Code: "no_failed_job", err: fmt.Errorf("失败运行中没有失败 job")}
 	}
@@ -51,11 +52,10 @@ func (c *Client) Failure(ctx context.Context, key RunKey, observation Observatio
 	}
 	sanitized := c.sanitize(ctx, key.CredentialRef, log)
 	ev.Summary = summarize(sanitized, SummaryLimit)
-	ev.Truncated = truncated
+	ev.Truncated = truncated || len(sanitized) > SummaryLimit
 	ev.Code = observation.Code
-	// Genuine source-code failures are repairable; every other conclusion
-	// (cancelled, timed_out, skipped, ...) is not.
-	ev.Repairable = observation.Code == "failure"
+	// Delivery still requires positive source diagnostics before a repair.
+	ev.Repairable = !ev.Truncated && strings.TrimSpace(ev.Summary) != ""
 	sum := sha256.Sum256([]byte(ev.Summary))
 	ev.Fingerprint = hex.EncodeToString(sum[:])
 	return ev, nil
@@ -63,22 +63,36 @@ func (c *Client) Failure(ctx context.Context, key RunKey, observation Observatio
 
 // failedRun picks the failed run record from the observation. Runs were
 // already resolved to the newest run per workflow by Observe.
-func failedRun(observation Observation) (workbench.DeliveryCI, bool) {
-	for _, ci := range observation.Runs {
-		if ci.RunID == 0 || ci.Attempt == 0 || ci.Status != "completed" {
-			continue
-		}
-		if state, _, _ := mapConclusion(ci.Conclusion); state == StateFailed {
-			return ci, true
+func failedRun(key RunKey, observation Observation) (workbench.DeliveryCI, []string, bool) {
+	if observation.State == StateFailed && observation.Code == "failure" {
+		for _, ci := range observation.Runs {
+			if ci.RunID <= 0 || ci.Attempt <= 0 || ci.Status != "completed" || ci.RepositoryID != key.RepositoryID || ci.Stage != key.Stage || ci.DeliveryID != key.DeliveryID || ci.Event != "push" || ci.Branch != key.Branch || ci.SHA != key.SHA {
+				continue
+			}
+			for _, wf := range key.Required {
+				if ci.WorkflowID != wf.ID {
+					continue
+				}
+				if ci.Conclusion == "failure" {
+					return ci, nil, true
+				}
+				// A successful run can still have a failed required job.
+				if ci.Conclusion == "success" {
+					for _, name := range wf.Jobs {
+						if ci.Jobs[name] == "failure" {
+							return ci, []string{name}, true
+						}
+					}
+				}
+			}
 		}
 	}
-	return workbench.DeliveryCI{}, false
+	return workbench.DeliveryCI{}, nil, false
 }
 
-func firstFailedJob(jobs []jobRow) int64 {
+func firstFailedJob(jobs []jobRow, required []string) int64 {
 	for _, job := range jobs {
-		switch job.conclusion() {
-		case "failure", "timed_out", "cancelled", "action_required", "stale":
+		if job.Status == "completed" && job.conclusion() == "failure" && (len(required) == 0 || slices.Contains(required, job.Name)) {
 			return job.ID
 		}
 	}

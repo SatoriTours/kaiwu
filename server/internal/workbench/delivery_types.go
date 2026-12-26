@@ -45,9 +45,11 @@ type ProjectDeliveryPolicy struct {
 	RevokedAt           time.Time          `json:"revokedAt"`
 }
 type Delivery struct {
-	ID                   string                `json:"id"`
-	ProjectID            string                `json:"projectId"`
-	TaskID               string                `json:"taskId"`
+	ID        string `json:"id"`
+	ProjectID string `json:"projectId"`
+	TaskID    string `json:"taskId"`
+	// PendingEffect survives process death until the stage records its outcome.
+	PendingEffect        string                `json:"pendingEffect,omitempty"`
 	IntentID             string                `json:"intentId"`
 	Phase                string                `json:"phase"`
 	Cycle                uint64                `json:"cycle"`
@@ -76,12 +78,14 @@ type Delivery struct {
 	// downtime) so the activation budget never charges time in which no AI ran.
 	// Both are persisted: restarts and repeated questions cannot reset budget.
 	WaitingSince       time.Time `json:"waitingSince,omitempty"`
+	IdleSince          time.Time `json:"idleSince,omitempty"`
 	WaitExcludedMillis int64     `json:"waitExcludedMillis,omitempty"`
 	RepairsUsed        int       `json:"repairsUsed"`
 	RepairsLimit       int       `json:"repairsLimit"`
 	ActiveMillis       int64     `json:"activeMillis"`
 	ActiveLimitSeconds int64     `json:"activeLimitSeconds"`
 	ActiveSince        time.Time `json:"activeSince"`
+	CIRetryAt          time.Time `json:"ciRetryAt,omitempty"`
 	TriggerDeadline    time.Time `json:"triggerDeadline"`
 	CIDeadline         time.Time `json:"ciDeadline"`
 	StartedAt          time.Time `json:"startedAt"`

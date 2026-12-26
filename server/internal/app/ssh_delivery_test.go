@@ -10,6 +10,7 @@ import (
 )
 
 func TestDeliveryAssemblyRecognizesExplicitSSHAgent(t *testing.T) {
+	t.Setenv("KAIWU_AUTOMATED_DELIVERY", "1")
 	for _, tc := range []struct {
 		name, flag, socket, api string
 		want                    bool

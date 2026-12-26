@@ -47,6 +47,7 @@ type Manager struct {
 	reviews          map[string]workbench.MergeReview
 	reserved         map[string]bool
 	deliveryReserved map[string]bool
+	deliverySlots    map[string]bool
 	refreshes        map[string]bool
 	gitSlots         chan struct{}
 	projectGates     map[string]chan struct{}
@@ -106,7 +107,7 @@ func (m *Manager) begin(conversationID, messageID string) error {
 		entry = nil
 	}
 	if entry == nil {
-		if len(m.instances) >= 8 {
+		if !m.sessionAvailable(conversationID) {
 			return errors.New("session capacity reached")
 		}
 		entry = &instance{}

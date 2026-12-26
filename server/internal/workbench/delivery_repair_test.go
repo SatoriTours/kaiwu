@@ -199,3 +199,55 @@ func claimOne(t *testing.T, s *Store, d Delivery, failedSHA, stage, fingerprint,
 	}
 	return s.ClaimDeliveryRepair(r.ID)
 }
+
+func TestRepairRejectsStaleGrant(t *testing.T) {
+	for _, action := range []string{"pause", "cancel", "revoke", "pause_after_claim"} {
+		t.Run(action, func(t *testing.T) {
+			s, project, task, conv, _ := repairStoreFixture(t)
+			enableDelivery(t, s, project)
+			d := deliveryQ(t, s, startDelivery(t, s, project, task).DeliveryID)
+			finishRepairRound(t, s, conv)
+			d.Phase = "task_ci"
+			d.CandidateSHA = "candidate"
+			d, e := s.AdvanceDelivery(d.ID, d.Version, d, nil)
+			if e != nil {
+				t.Fatal(e)
+			}
+			job, e := s.PrepareDeliveryRepair(d.ID, d.Version, d.CandidateSHA, "task_ci", "fp", "failure")
+			if e != nil {
+				t.Fatal(e)
+			}
+			if action == "pause_after_claim" {
+				if _, ok, e := s.ClaimDeliveryRepair(job.ID); e != nil || !ok {
+					t.Fatal(e)
+				}
+				d = deliveryQ(t, s, d.ID)
+				if _, e = s.ControlDelivery("pause", d.ID, "pause", "", d.Version); e != nil {
+					t.Fatal(e)
+				}
+				if e = s.MarkRepairDispatching(job.ID); e == nil {
+					t.Fatal("stale claim dispatched after pause")
+				}
+				return
+			}
+			if action == "revoke" {
+				policy, e := s.DeliveryPolicy(project)
+				if e != nil {
+					t.Fatal(e)
+				}
+				policy.Enabled = false
+				if _, e = s.SaveDeliveryPolicy("disable", policy.Version, policy); e != nil {
+					t.Fatal(e)
+				}
+			} else if _, e = s.ControlDelivery("halt", d.ID, action, "", d.Version); e != nil {
+				t.Fatal(e)
+			}
+			if _, ok, e := s.ClaimDeliveryRepair(job.ID); e == nil || ok {
+				t.Fatal("stale grant was charged")
+			}
+			if deliveryQ(t, s, d.ID).RepairsUsed != 0 {
+				t.Fatal("spent stale grant")
+			}
+		})
+	}
+}

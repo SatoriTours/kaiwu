@@ -113,6 +113,9 @@ func (s *Store) BeginMergeReview(req MergeRequest, r MergeReview) (MergeOperatio
 	if conv.RunState == "running" || conv.RunState == "starting" || TaskMerging(s.state, task.ID) {
 		return MergeOperation{}, false, Conflict("任务执行或合并中，请稍后重试")
 	}
+	if err := s.checkManualLane(task.ProjectID, r.RemoteURL); err != nil {
+		return MergeOperation{}, false, err
+	}
 	if summary, ok := s.state.Deliveries[task.ID]; ok && DeliveryActive(summary.Phase) {
 		return MergeOperation{}, false, Conflict("任务交付进行中，请在交付流程内完成或取消后再手动合并")
 	}

@@ -411,7 +411,7 @@ func TestActionsCacheAttemptAndLatePages(t *testing.T) {
 				case req.URL.Query().Get("page") == "1":
 					return respond(200, map[string]string{"Link": fmt.Sprintf(`</repos/owner/repo/actions/workflows/11/runs?page=2>; rel="next"`)}, runsPage(lateSuccess)), nil
 				case req.URL.Query().Get("page") == "2":
-					return respond(200, nil, runsPage()), nil
+					return respond(200, nil, `{"total_count":1,"workflow_runs":[]}`), nil
 				}
 				return respond(404, nil, `{}`), nil
 			}
@@ -454,7 +454,7 @@ func TestActionsLogsAndCredentials(t *testing.T) {
 		return rt, clientFor(rt)
 	}
 
-	t.Run("failed run yields bounded sanitized repairable evidence", func(t *testing.T) {
+	t.Run("failed run yields bounded sanitized evidence", func(t *testing.T) {
 		rt, c := prepare()
 		obs, err := c.Observe(context.Background(), key(requiredJobWorkflow()...))
 		if err != nil {
@@ -467,8 +467,8 @@ func TestActionsLogsAndCredentials(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failure: %v", err)
 		}
-		if !ev.Repairable {
-			t.Fatal("genuine job failure should be repairable")
+		if ev.Repairable {
+			t.Fatal("truncated evidence cannot authorize a repair")
 		}
 		if len(ev.Summary) > SummaryLimit {
 			t.Fatalf("summary %d bytes exceeds %d", len(ev.Summary), SummaryLimit)

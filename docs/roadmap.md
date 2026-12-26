@@ -1,5 +1,9 @@
 # 开发路线图与续接清单
 
+## 构建与移动端进展
+
+开发分支已加入 [Actions 构建与交付流程](development/local-deployment.md) 和 [Android 客户端](../apps/android/README.md)。工作台中的 AI 自动交付仍默认关闭，测试使用隔离仓库及模拟模型。下列日期条目保留各批当时的状态。
+
 ## 版本收口现状（2026-11-21 复核）
 
 - **已实现并本地验收**：Web 工作台主流程（专题看板、卡片／聊天双入口、结构化进展、结果确认、显式本地合并与推送审核）、项目文件／终端／附件、pi 连接设置 V2、托管项目 A/B、子 Agent 只读概览；各批范围与限制见下方条目及其记录，本节不扩大结论。
@@ -93,7 +97,7 @@
 - [x] 将背景/需求、架构方向、研究和待办保存到本项目目录。
 - [x] 小范围代码初始化方案审核、实施计划与执行。
 - [x] 可构建/测试/本机启动的 Go 起步骨架（本机及独立验收通过；3 项边界已修正并通过限定独立核对）。
-- [ ] PC 与 Android 的实际工程及必要初始化组件。
+- [ ] PC 原生工程仍待初始化。[Android 原生工程](../apps/android/README.md)已加入，正式签名与跨版本安装更新待验。
 - [x] Web 正式工程、Go 认证／SQLite／事件／独立只读对话接入，浏览器首批验证通过；执行任务闭环另列。
 - [x] 按用户反馈调整添加项目：可创建服务器目录并初始化 Git，远程地址可选，只设置 origin，不覆盖已有远程，不自动提交／克隆／推送。
 - [x] 添加项目改为自动初始化 Git（无需勾选且兼容旧表单）；Web 登录持久保留 30 天，刷新／服务重启后恢复，退出／到期／访问令牌变化后失效。
@@ -112,9 +116,9 @@
 - [ ] 产物直达与手动双合并增量（2026-10-24）：静态网页新标签页、显式文件下载、按问题收拢回复和 local／push 分离审核已在本地实现；下载 Go 后端含旧 cap／新声明竞态修复已独立通过，前端 68 单测／构建与修正夹具后的全部19项浏览器自测通过（正式 `npm run test:chat-turn` 串行小批独立服务，保留10/min及8驻留上限），独立spec／quality及夹具M1窄复验通过，独立视觉仍受能力限制、待补授权；该批代码后续已提交进 main，未单独用 7331 实际入口核验本增量，不声称真实 GitHub／CI 通过。[当前范围](development/web-task-result-preview-verification.md#2026-10-24-产物直达与双合并增量)。这是手动操作，不依赖或开放自动交付。
 - [ ] 固定自动开发交付闭环：项目配置与授权快照、原任务 worktree／pi、自动检查／提交／推送、串行集成、精确 SHA 的 GitHub Actions 与有限自动修复。用户已审核[书面规格](superpowers/specs/2026-10-17-automated-delivery-design.md)，[实施计划](superpowers/plans/2026-10-17-automated-delivery.md)及串行实现方式亦已审核；Tasks 1–12 后端已实现并通过隔离测试，官方接口取证阻塞已解除；2026-10-18 已提交后端基线 `1c76c0a`，Task 14 整体独立验收待完成。2026-10-30 C2 远程执行边界及 I1 SSH 接线基线独立通过；SSH 两项收尾独立通过，C3 workflow 定义冻结首片及 refs/replace 修复经独立机器级红绿对照通过，显式检查脚本／配置文件声明保护及其 Web 设置亦经独立验收通过（仅声明范围，不推断依赖），恢复调度屏障与 push 核查（含多 pending intent 的 F1）已修复、相关回归与独立聚焦复验通过（仅 I11 子片，不保证所有间歇消失），完整 I11／I12 及其余门禁仍开放，worker 保持禁用；见[执行记录](development/web-automated-delivery-ledger.md)及[安全裁决](development/web-automated-delivery-review-resolution.md)。不等于真实远程写入或模型测试授权。
 - [ ] pi 真实模型调用、自动主协调编排、完整任务验收与更多故障验证。
-- [ ] 提交构建与版本 Tag/Release 流水线设计、初始化和实际运行验证。
+- [ ] GitHub Actions 构建与发布。已加入 Android、Linux x64 服务与内嵌 Web 的构建流程。推送 `main` 更新单个 `dev` 预发布，`vX.Y.Z` 标签触发正式发布。开发版按实际运行记录和 `.91:7331` 版本核对。正式签名与首次正式发布待验证。见[构建要求](product-requirements.md#7-初始化流程中的工程要求)。
 
-Go 服务基础阶段 32 项顶层测试及历史信号烟测通过，详见 [基础验证](development/go-foundation-verification.md)。纯 Go RPC 包已实现并自测，当前 84 项顶层测试通过；独立首轮发现的 2 项 Important、1 项 Minor 已修正并复验通过，见 [RPC 验证](development/go-pi-rpc-verification.md) 与 [审查](development/go-pi-rpc-review.md)。原生客户端和 integrations/pi 仍是说明入口；Web／HTTP 已接独立 pi RPC 及卡片 worktree 执行，隔离假进程验证通过，真实模型与自动编排未验收；用户已要求运行局域网预览服务（指定私网 IP＋令牌）；2026-10-13 按用户明确授权建立本地代码基线提交；2026-10-17 用户另行授权提交当前已完成代码并推送 GitHub 的 main 分支。本次授权不自动包含未来批次提交／推送、Tag、Release 或修改 Leaf。
+Go 服务基础阶段 32 项顶层测试及历史信号烟测通过，详见 [基础验证](development/go-foundation-verification.md)。纯 Go RPC 包已实现并自测，当前 84 项顶层测试通过；独立首轮发现的 2 项 Important、1 项 Minor 已修正并复验通过，见 [RPC 验证](development/go-pi-rpc-verification.md) 与 [审查](development/go-pi-rpc-review.md)。当时原生客户端和 integrations/pi 仍是说明入口；Web／HTTP 已接独立 pi RPC 及卡片 worktree 执行，隔离假进程验证通过，真实模型与自动编排未验收；用户已要求运行局域网预览服务（指定私网 IP＋令牌）；2026-10-13 按用户明确授权建立本地代码基线提交；2026-10-17 用户另行授权提交当前已完成代码并推送 GitHub 的 main 分支。本次授权不自动包含未来批次提交／推送、Tag、Release 或修改 Leaf。
 
 ## 推荐推进次序（具体实施待审核）
 
@@ -156,6 +160,10 @@ Web 主要入口及体验优先级已确认；首批 Vue＋SQLite＋令牌＋会
 - 自动构建、Tag/Release、版本一致性、签名/完整性校验及更新。
 - 独立报告静态检查、本机测试、跨平台原生验证和真实 Actions 结果。
 - 不借验收擅自推送或发布。
+
+## 未来功能储备（未排期）
+
+- [ ] **用户直接驱动网站／App 演进**：用户在网站或 App 中直接表达需求，背后 AI 识别并在需求规则约束下开发，经质量验证和流水线上线。让用户声音直接连接交付；内部开发人员也作为用户提需求，团队重点维护“做什么／不做什么／产品核心”的判断规则与工程质量；探索统一 App 上按个人需要配置的千人千面。详见[产品需求](product-requirements.md#用户直接驱动网站app-演进未来功能用户要求保留)。仅记录未来方向，不代表实现或发布授权。
 
 ## 下一阶段提醒
 

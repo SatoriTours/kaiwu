@@ -27,13 +27,23 @@ func mapConclusion(conclusion string) (state, code string, repairable bool) {
 // gateJobs applies required job gates to the complete job set of one attempt.
 func gateJobs(wf workbench.DeliveryWorkflow, jobs []jobRow) (state, code string, repairable bool) {
 	byName := map[string]jobRow{}
+	duplicate := map[string]bool{}
 	for _, job := range jobs {
+		if _, exists := byName[job.Name]; exists {
+			duplicate[job.Name] = true
+		}
 		byName[job.Name] = job
 	}
 	for _, required := range wf.Jobs {
 		job, ok := byName[required]
 		if !ok {
 			return StateFailed, "required_job_missing", false
+		}
+		if duplicate[required] {
+			return StateBlocked, "required_job_ambiguous", false
+		}
+		if job.Status != "completed" {
+			return StateWaiting, "required_job_pending", false
 		}
 		switch job.conclusion() {
 		case "success":

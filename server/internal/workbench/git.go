@@ -306,6 +306,9 @@ func (s *Store) BeginMerge(req MergeRequest, p MergePreview) (MergeOperation, bo
 	}
 	// A running delivery cycle owns the integration lane; the old manual merge
 	// path must not race it for the same main branch.
+	if err := s.checkManualLane(task.ProjectID, ""); err != nil {
+		return MergeOperation{}, false, err
+	}
 	if summary, ok := s.state.Deliveries[task.ID]; ok && DeliveryActive(summary.Phase) {
 		return MergeOperation{}, false, Conflict("任务交付进行中，请在交付流程内完成或取消后再手动合并")
 	}

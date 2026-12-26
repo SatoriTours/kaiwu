@@ -35,6 +35,8 @@ func (c *Client) jobsForAttempt(ctx context.Context, key RunKey, runID int64, at
 	const pathFmt = "/repos/%s/%s/actions/runs/%d/attempts/%d/jobs"
 	base := fmt.Sprintf(pathFmt, key.Owner, key.Repo, runID, attempt)
 	var all []jobRow
+	seen := make(map[int64]bool)
+	total := -1
 	for p := 1; p <= maxPages; p++ {
 		query := url.Values{"per_page": {fmt.Sprint(perPage)}, "page": {fmt.Sprint(p)}}
 		resp, err := c.fetch(ctx, key.CredentialRef, base, query, true)
@@ -45,17 +47,25 @@ func (c *Client) jobsForAttempt(ctx context.Context, key RunKey, runID int64, at
 		if e := decode(resp.content, &body); e != nil {
 			return nil, false, e
 		}
+		if p == 1 {
+			total = body.TotalCount
+		}
+		if body.TotalCount != total {
+			return nil, false, nil
+		}
 		for _, job := range body.Jobs {
 			// Only jobs of the tracked attempt on the tracked SHA count.
-			if job.RunAttempt != attempt || (job.HeadSHA != "" && job.HeadSHA != key.SHA) {
-				continue
+			if job.ID <= 0 || seen[job.ID] || job.RunID != runID || job.RunAttempt != attempt || job.HeadSHA != key.SHA || (job.HeadBranch != "" && job.HeadBranch != key.Branch) {
+				return nil, false, &APIError{State: StateBlocked, Code: "job_mismatch"}
 			}
+			seen[job.ID] = true
 			all = append(all, job)
 		}
-		if parsePage(resp.header).next == 0 {
-			return all, true, nil
+		next := parsePage(resp.header).next
+		if next == 0 {
+			return all, len(all) == total, nil
 		}
-		if p == maxPages {
+		if next != p+1 || p == maxPages {
 			return all, false, nil
 		}
 	}

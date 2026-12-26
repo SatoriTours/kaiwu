@@ -10,7 +10,28 @@ import (
 // delivery cycle. The store owns the contract; the manager exposes it so
 // callers never touch store internals directly.
 func (m *Manager) Accept(ctx context.Context, operationID, deliveryID, token string, expectedVersion uint64) (workbench.Receipt, error) {
-	_ = ctx
+	d, err := m.store.Delivery(deliveryID)
+	if err != nil {
+		return workbench.Receipt{}, err
+	}
+	// Stale versions cannot mutate the store, but may replay a receipt.
+	if expectedVersion > d.Version {
+		return workbench.Receipt{}, workbench.Conflict("交付阶段已变化")
+	}
+	if d.Version == expectedVersion {
+		if d.Phase != "awaiting_acceptance" || token == "" || d.AcceptanceToken != token {
+			return workbench.Receipt{}, workbench.Conflict("验收令牌无效，请使用最新周期的令牌")
+		}
+		lease, err := m.cfg.Agent.AcquireDeliveryLease(ctx, d.ID, "project_task")
+		if err != nil {
+			return workbench.Receipt{}, err
+		}
+		defer lease.Release(true)
+		if code, reason := m.verifyIntegration(ctx, d); code != "" {
+			m.block(d, code, reason)
+			return workbench.Receipt{}, workbench.Conflict(reason)
+		}
+	}
 	return m.store.AcceptDelivery(operationID, deliveryID, token, expectedVersion)
 }
 

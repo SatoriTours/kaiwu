@@ -1,0 +1,159 @@
+name: Kaiwu
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+# Never interrupt an asset switch. Pending main builds coalesce to the newest push.
+concurrency:
+  group: kaiwu-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
+      name: ${{ steps.version.outputs.name }}
+      apk: ${{ steps.version.outputs.apk }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: version
+        run: bash scripts/version.sh >> "$GITHUB_OUTPUT"
+
+  server:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      GOCACHE: /tmp/kaiwu-go-cache
+      GOMODCACHE: /tmp/kaiwu-go-mod-cache
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Prepare isolated Git fixtures and Chrome
+        run: |
+          git config --global user.name 'Kaiwu CI'
+          git config --global user.email 'ci@kaiwu.invalid'
+          echo "CHROMIUM_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          google-chrome --version
+          sqlite3 --version
+      - name: Deployment and release tests
+        run: |
+          bash scripts/tests/actions_test.sh
+          bash scripts/tests/deploy_test.sh
+      - name: Go, Web and nine Playwright suites
+        run: scripts/deploy.sh --actions-build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server
+          path: out/kaiwu-server-linux-amd64.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  android:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Test and build unsigned APK
+        working-directory: apps/android
+        env:
+          CHANNEL: ${{ needs.version.outputs.channel }}
+          VERSION: ${{ needs.version.outputs.name }}
+        run: |
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease \
+            -Pchannel="$CHANNEL" -PversionName="$VERSION" -PversionCode="$GITHUB_RUN_NUMBER"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  sign:
+    needs: [version, android, server]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      APK: ${{ needs.version.outputs.apk }}
+    steps:
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: sdkmanager 'build-tools;36.0.0'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+      - name: Align and sign without a source checkout
+        env:
+          STORE: ${{ secrets[github.ref_type == 'tag' && 'ANDROID_RELEASE_KEYSTORE_BASE64' || 'ANDROID_DEV_KEYSTORE_BASE64'] }}
+          PASSWORD: ${{ secrets[github.ref_type == 'tag' && 'ANDROID_RELEASE_STORE_PASSWORD' || 'ANDROID_DEV_STORE_PASSWORD'] }}
+        run: |
+          : "${STORE:?Missing channel keystore}" "${PASSWORD:?Missing channel password}"
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$STORE" | base64 --decode > "$key"
+          unset STORE
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/zipalign" -P 16 -f 4 app-release-unsigned.apk aligned.apk
+          "$tools/apksigner" sign --ks "$key" --ks-pass env:PASSWORD --key-pass env:PASSWORD --out "$APK" aligned.apk
+          unset PASSWORD
+          "$tools/apksigner" verify --verbose "$APK"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: ${{ env.APK }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  publish:
+    needs: [version, server, android, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: out
+      - name: Publish verified artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish.sh

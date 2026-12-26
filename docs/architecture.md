@@ -24,7 +24,7 @@ HTTP/WebSocket 方向为 net/http + chi + coder/websocket。首批已实现 GET/
 
 - `server/`：独立 Go module；当前 config、httpapi、app 和命令入口已实现。
 - `apps/desktop/`：Nim + Leaf；当前仅说明入口。
-- `apps/android/`：Kotlin/KMP/Compose；当前仅说明入口。
+- `apps/android/`：Kotlin/KMP/Compose 原生客户端，复用同源 HTTP 登录和 WebSocket 业务接口，SQLite 保存非敏感设置。
 - `apps/web/`：Vue 3＋TypeScript＋Vite 正式主工作台，由 Go embed 同源提供。`docs/design/` 中无依赖模拟原型保留为历史参考。
 - `integrations/pi/`：pi 外部协议、启动配置与接入边界说明；不放 TypeScript 扩展，当前仅说明入口。
 - `contracts/`：跨端产品协议/schema/合成样例；当前仅归属说明。
@@ -108,7 +108,7 @@ Go `preview.Manager` 负责受控 manifest、展示指纹与启动输入绑定�
 6. pi 模型变更的精确生效边界、会话恢复与审批能力。
 7. 通用工具／命令授权与 worktree 回收；项目自动初始化 Git、卡片显式审核提交并普通合并已确认实现，不授权自动推送。
 8. Leaf 后台网络队列到 UI 线程的安全投递和重绘；如需改 Leaf，另行授权。
-9. Android SQLite 访问库、共享模块、自动更新源、签名、安装交互。
+9. Android 正式签名、跨版本安装与真机兼容性。
 10. 三平台 PC 构建/原生窗口验收、多端发布流水线及许可证。
 11. Web Vue／依赖／Go embed 打包及首批登录方案已确认实现；浏览器支持矩阵、远程安全与长期协议兼容策略待验收。
 

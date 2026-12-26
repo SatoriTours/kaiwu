@@ -112,13 +112,15 @@ func (s *Store) deliveryLocked(key string) (Delivery, error) {
 		return Delivery{}, errors.New("store closed")
 	}
 	var body []byte
-	err := s.db.QueryRow("SELECT body FROM deliveries WHERE id=?", key).Scan(&body)
+	var owner bool
+	err := s.db.QueryRow("SELECT body,EXISTS(SELECT 1 FROM delivery_queue WHERE delivery_id=deliveries.id AND owner=1) FROM deliveries WHERE id=?", key).Scan(&body, &owner)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Delivery{}, Missing()
 	}
 	var d Delivery
 	if err == nil {
 		err = json.Unmarshal(body, &d)
+		d.HoldsTurn = owner
 	}
 	return d, err
 }
@@ -133,7 +135,7 @@ func (s *Store) ActiveDeliveries() ([]Delivery, error) {
 	if s.closed {
 		return nil, errors.New("store closed")
 	}
-	rows, err := s.db.Query("SELECT body FROM deliveries WHERE active=1 ORDER BY rowid")
+	rows, err := s.db.Query("SELECT body,EXISTS(SELECT 1 FROM delivery_queue WHERE delivery_id=deliveries.id AND owner=1) FROM deliveries WHERE active=1 ORDER BY rowid")
 	if err != nil {
 		return nil, err
 	}
@@ -142,12 +144,14 @@ func (s *Store) ActiveDeliveries() ([]Delivery, error) {
 	for rows.Next() {
 		var body []byte
 		var d Delivery
-		if err = rows.Scan(&body); err != nil {
+		var owner bool
+		if err = rows.Scan(&body, &owner); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal(body, &d); err != nil {
 			return nil, err
 		}
+		d.HoldsTurn = owner
 		out = append(out, d)
 	}
 	return out, rows.Err()
@@ -226,6 +230,8 @@ func (s *Store) AdvanceDelivery(key string, expectedVersion uint64, next Deliver
 	if !DeliveryActive(old.Phase) {
 		return Delivery{}, Conflict("交付周期已结束")
 	}
+	// Queue ownership changes independently of the delivery version.
+	next.HoldsTurn = old.HoldsTurn && next.Phase != "succeeded"
 	next.Version = old.Version + 1
 	writeStep, prepared, err := s.prepareDeliveryStep(key, step)
 	if err != nil {
@@ -240,6 +246,11 @@ func (s *Store) AdvanceDelivery(key string, expectedVersion uint64, next Deliver
 	err = s.persistWith(state, "", "", Receipt{}, func(tx *sql.Tx) error {
 		if writeStep != nil {
 			if e := writeStep(tx); e != nil {
+				return e
+			}
+		}
+		if next.Phase == "succeeded" {
+			if _, e := tx.Exec("DELETE FROM delivery_queue WHERE delivery_id=?", key); e != nil {
 				return e
 			}
 		}

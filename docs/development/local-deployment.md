@@ -1,12 +1,12 @@
-# 本地自动部署与运行版本
+# GitHub Actions 构建、发布与局域网部署
 
-日期：2026-10-19。范围：本仓库的通用部署脚本（`scripts/`）、运行版本接口
+本文涵盖 [发布工作流](../../.github/workflows/release.yml)、部署脚本（`scripts/`）、运行版本接口
 `GET /api/version` 与目标上的用户级 systemd 服务。本文不含任何真实机器名、地址、
 凭据或密钥；真实目标配置只存在于被 Git 忽略的 `.kaiwu/local-deployment.conf`。
 
 ## 目标与边界
 
-- 只在本地已提交的主分支快照上测试和构建，通过后自动部署到用户配置的本机目标。
+- GitHub Actions 构建并发布 Go 服务（内含 Web，Linux x64）及 Android APK。局域网内显式拉取通过验证的开发版，不向 GitHub 提供内网访问权限。
 - 用户能在实际入口看到运行中的完整修订号、构建时间与最近一次部署结果；失败不冒充
   成功，未部署的开发构建明确显示 `dev`。
 - 使用目标上已有的用户级 systemd（`systemctl --user`），不写系统目录、不新增
@@ -68,55 +68,31 @@ UI 只通过认证 HTTP 读取该接口；加载失败或字段为空时显示�
 }
 ```
 
-## 触发方式
+## 构建和发布
+
+- 推送 `main` 后，工作流串行更新一个 `dev` 预发布。开发版 APK 名为 `kaiwu-dev.apk`。固定的 `dev` 标签只在首次创建，GitHub 默认生成的源码压缩包可能指向旧版本。请以发布说明和 `kaiwu-manifest.json` 的 `revision` 为准。
+- 推送 `vX.Y.Z` 版本标签后，工作流检查远端提交，创建对应正式版及 `kaiwu.apk`，拒绝覆盖已有正式版。两个渠道的服务包都叫 `kaiwu-server-linux-amd64.tgz`，服务包和 APK 均附 `.sha256` 文件。
+- Android 的 `versionCode` 取本工作流的运行序号。开发版名称为 `dev.<运行序号>`，正式版名称为去掉 v 的版本号。保持工作流文件名不变，迁移前核实版本序号连续性。
+- Android 编译任务使用 Java 21、SDK 36 和 Build Tools 36.0.0，运行单元测试并生成未签名 APK。独立签名任务不检出源码，只给签名步骤注入对应渠道的 Actions Secrets。开发版使用 `ANDROID_DEV_KEYSTORE_BASE64` 和 `ANDROID_DEV_STORE_PASSWORD`，正式版使用 `ANDROID_RELEASE_KEYSTORE_BASE64` 和 `ANDROID_RELEASE_STORE_PASSWORD`。使用单个别名的 PKCS12，密钥密码与库密码相同。缺少任一项即阻止发布，不跨渠道借用密钥。
+- Go 任务在固定提交的干净归档运行 `go vet`、`go test`、Web 安装、单元测试、构建和[九组浏览器检查](#浏览器检查与已知基线)。前端嵌入完整 SHA，扫描测试标记，Go 包嵌入同一份页面、修订号、构建时间与提交说明。
+- 两端通过且签名校验成功后才发布。滚动更新先上传临时名称的全部文件，再逐一更名并更新说明，最后移除上一批资产。发布过程中会重查主分支，普通切换失败会尝试恢复旧名称。GitHub 不提供多资产原子更新，强制取消或网络中断后可能仍有临时文件、旧文件或名称缺失，重新部署前应核对清单、文件摘要和实际运行结果。
+
+## 局域网部署
+
+在已配置目标的机器上使用已登录的 `gh`、`jq`、`sha256sum`、`ssh` 和 `scp`。保留已有服务配置，旧版仓库钩子调用 `--hook` 会直接退出。
 
 ```bash
-# 安装/移除本地 reference-transaction 钩子（默认使用 .kaiwu/local-deployment.conf）
-scripts/install-hooks.sh
+# 如果仍有本仓库安装的旧钩子，可移除
 scripts/install-hooks.sh --uninstall
 
-# 手动执行一次完整流水线（不等待提交）
+# 等待 release.yml 成功，再从局域网执行
 scripts/deploy.sh
-
-# 读取目标上的最近一次部署记录
 scripts/deploy.sh --status
 ```
 
-钩子语义：
-
-- 只在 `committed` 阶段、且 `refs/heads/<DEPLOY_BRANCH>` 有非删除更新时触发；其他分支、
-  其他阶段和删除一律跳过。
-- 钩子会清理从 Git 继承的 `GIT_DIR`／`GIT_INDEX_FILE` 等变量，并对自己的 Git 调用使用
-  `-c core.hooksPath=/dev/null`，避免对错误仓库操作或递归触发。
-- 只写入仓库自己的 hooks 目录，或仓库内显式配置的 `core.hooksPath`。指向仓库外的共享
-  hooks 目录会被拒绝；`core.hooksPath=/dev/null`（显式停用）会明确报错，不假称安装成功；
-  已有其他 `reference-transaction` 钩子不会被覆盖；`--uninstall` 只移除自己创建的钩子。
-- `--config` 传入的配置必须未被 Git 跟踪；在仓库内还必须被忽略，否则安装直接失败。
-- 不使用轮询或后台调度；为可靠性同步执行测试与部署，合并或提交可能等待。同一目标的
-  部署用锁串行，等待超时后明确报错、不并发写入。
-- 失败只更新“最近一次尝试”并打印失败，不改写 Git 历史、不回滚 commit。
-
-## 流水线
-
-1. 解析本地配置（严格校验，元字符在接触目标前拒绝），向目标 `prepare`（创建私有目录、
-   首次生成访问令牌 0600、写用户服务单元），记录 `testing`。
-2. 确认浏览器门禁可执行：默认必需，找不到 Chromium 立即阻塞；只有显式
-   `DEPLOY_BROWSER_TESTS=0` 才记录本批未做 UI 验收。
-3. 再次核对主分支仍指向候选，`git archive <sha>` 导出到私有临时目录（不打包未提交或
-   未跟踪文件）。归档没有 `.git`，所以流水线为整个子进程树导出
-   `GOFLAGS=-buildvcs=false`：所有真实 `go build`（含浏览器夹具里的 `go build`）都不做
-   VCS 标记，运行修订号只来自 ldflags。在该副本内依次执行 `go vet`、`go test ./...`、
-   `npm ci`、前端单元测试。每一步的真实输出写入私有运行日志，失败可具名定位。
-4. 记录 `building` 后**先构建前端**（`VITE_BUILD_REVISION=<sha>`）：干净归档没有预构建
-   页面，旧顺序会让浏览器夹具得到 503。产物必须嵌入完整候选修订号，且构建后真正扫描
-   产物不得含 `__MOCK_` 测试标记（单元测试的 existsSync 守卫不算产物门禁）。之后才跑
-   [部署前浏览器门禁](#浏览器检查与已知基线)；交互及主流程分组均使用互补筛选，不跳过测试、不提高产品八会话上限。版本套件通过
-   `KAIWU_VERSION_TEST_PORT` 与 `KAIWU_VERSION_TEST_REVISION=<sha>` 接收独立端口和候选
-   修订号，夹具的后端与断言随候选变化，不再固定为 `8b54309`。
-5. 最后用带完整修订号、构建时间和提交说明的 `-ldflags`（并显式 `-buildvcs=false`）构建
-   单个 Go 二进制，打包的就是与测试相同的前端产物与候选 SHA。
-6. 切换前再核对主分支未前进；上传候选包到目标 `incoming/`。
-7. 目标侧 `apply`：**先停自有服务**。`systemctl stop` 必须成功且有界；随后必须取得确定
+1. 校验本地配置，获取部署锁。读取 `SatoriTours/kaiwu` 的开发版清单，核实本地与远端 `main`、提交、工作流路径、触发方式、运行编号、尝试次数和成功状态。
+2. 按编号下载 Actions 的 `server` 产物并对照发布清单核验 SHA256。产物缺失、过期或不匹配时停止，不在本机重新构建。向目标传包，切换前再核对主分支和工作流状态。
+3. 目标侧 `apply`：**先停自有服务**。`systemctl stop` 必须成功且有界；随后必须取得确定
    停止证据（`ActiveState` inactive/failed、`SubState` dead/failed、`MainPID=0`、
    `ControlPID=0`，cgroup 可读时必须无进程）。失败、超时或状态未知一律视为未停，不开始
    备份。取得证据后才用用户级 Node 内置 `node:sqlite` 备份 API（或可校验的
@@ -124,14 +100,14 @@ scripts/deploy.sh --status
    才在已停写的前提下整体快照 DB＋WAL＋SHM，并记录所用方法。随后记录 schema 标记
    （`PRAGMA user_version`）与文件状态，用同目录临时符号链接加 `rename` 原子切换
    `current`，再启动服务。
-8. 服务就绪后通过**实际访问入口**登录并核对：HTTP 必须真实返回 200；`/api/version` 的
+4. 服务就绪后通过**实际访问入口**登录并核对：HTTP 必须真实返回 200；`/api/version` 的
    完整修订号等于候选、声明 `no-store` 且类型为 JSON；页面引用的静态资源按扩展名核对
    `Content-Type`，拒绝被 SPA 回退伪装的 HTML；静态 JS 必须无条件嵌入完整候选修订号，
    与后端一致。只有全部满足才写入 `succeeded`。
 
 失败语义：
 
-- 测试或构建失败：只写入 `failed`，目标服务不停止、当前版本不替换。
+- Actions 测试、构建或签名失败时不启动部署，现有运行记录和服务保持不变。
 - 候选启动前失败（例如备份失败）：重新启动原服务，不切换。
 - 候选已启动后失败：先停候选；只有确认数据库 schema（`user_version`）未变化、或数据库
   完全未写入时才切回上一个发布；否则**不自动回退**，把候选保持停止、保留失败发布目录与
@@ -144,7 +120,7 @@ scripts/deploy.sh --status
 
 | 配置项 | 说明 |
 | --- | --- |
-| `DEPLOY_BRANCH` | 触发部署的主分支名（只响应 `refs/heads/<分支>`） |
+| `DEPLOY_BRANCH` | 仅允许 `main` |
 | `DEPLOY_SSH_HOST` / `DEPLOY_SSH_PORT` | 目标 SSH 主机与端口 |
 | `DEPLOY_REMOTE_BASE` | 目标发布目录（绝对路径，存放 releases、current、备份、日志） |
 | `DEPLOY_DATA_DIR` | 目标服务数据目录（绝对路径，存放 SQLite 与部署状态） |
@@ -155,10 +131,6 @@ scripts/deploy.sh --status
 | `DEPLOY_HEALTH_TIMEOUT` | 就绪等待秒数 |
 | `DEPLOY_HTTP_CONNECT_TIMEOUT` / `DEPLOY_HTTP_MAX_TIME` | 每次 HTTP 的连接与总超时秒数 |
 | `DEPLOY_LOCK_TIMEOUT` | 等待其他部署结束的秒数 |
-| `DEPLOY_BROWSER_TESTS` | `1` 必需（默认）、`0` 显式记录未做 UI 验收 |
-| `DEPLOY_CHROMIUM` | 可选 Chromium 绝对路径；留空自动查找 |
-| `DEPLOY_BROWSER_PORTS` | 浏览器测试的三个端口（existing/delivery/interaction），逗号分隔且不重复 |
-| `DEPLOY_VERSION_BROWSER_PORT` | 版本浏览器套件（`playwright.version.config.ts`）的独立端口，不能与前三个重复 |
 | `DEPLOY_STOP_TIMEOUT` | 停止自有服务并取得确定停止证据的秒数（默认 20） |
 | `DEPLOY_REMOTE_PATH` | 远端服务 `PATH`，留空使用用户级 pi／node 与系统默认路径 |
 | `DEPLOY_REMOTE_NODE` | 远端 Node 绝对路径，留空自动查找 |
@@ -182,8 +154,7 @@ scripts/deploy.sh --status
 
 ## 浏览器检查与已知基线
 
-浏览器检查默认必需；缺少 Chromium 会阻塞部署（可用 `DEPLOY_BROWSER_TESTS=0` 显式记录
-本批未做 UI 验收，但不会静默跳过）。门禁分为九次 Playwright 调用：原有交互、V2 交互、主流程分组一（预览／历史）、主流程分组二（其余主流程与交付等）、主题／抽屉、创建任务、日常看板、项目工具／终端，以及版本 UI（`playwright.version.config.ts`）。
+Actions 强制执行浏览器检查。旧配置中的浏览器开关与端口仍可读取，不改变 Actions 测试范围。门禁分为九次 Playwright 调用：原有交互、V2 交互、主流程分组一（预览／历史）、主流程分组二（其余主流程与交付等）、主题／抽屉、创建任务、日常看板、项目工具／终端，以及版本 UI（`playwright.version.config.ts`）。
 
 日常看板单独执行 `playwright.board-workflow.config.ts` 的全部用例，不按数量截取：覆盖归档／检索／恢复及双客户端同步、跨专题待处理跳转、移动视口与键盘焦点，并验证停止结果未知时仍可恢复展示，以及断线后区分回执查询失败与写入被拒绝。它使用新启动的测试服务和隔离数据库，不继承其他套件的登录限流或驻留会话；沿用 `DEPLOY_BROWSER_PORTS` 第一个端口，仅在临时归档中替换服务监听、健康检查和测试 Origin。真实 CLI、Xvfb 等有额外环境依赖的专项仍为本地补验，不是本门禁的前提。
 
@@ -212,16 +183,18 @@ error-context），不复制归档、数据库、`service.env` 或真实会话�
 sh -n scripts/lib/common.sh scripts/remote-deploy.sh
 bash -n scripts/deploy.sh scripts/install-hooks.sh scripts/tests/deploy_test.sh
 bash scripts/tests/deploy_test.sh
+bash scripts/tests/actions_test.sh
 # 可选：真实用户 systemd 的停止证据复现（只创建自己独特名的瞬态 unit）
 bash scripts/tests/stop_service_systemd_test.sh
 # 必需：真实干净归档端到端流水线（真实 go/npm/chromium + 假 SSH/目标 systemd）
 bash scripts/tests/archive_pipeline_test.sh
 ```
 
-隔离测试使用真实临时 Git 仓库与真实临时 SQLite 数据库，并以本地假
+`actions_test.sh` 用假 gh 验证开发版和正式版、旧运行拒绝、发布失败回退、包损坏与未通过运行拒绝。
+
+其余隔离测试将构建与远端部署组合在临时目录中，使用真实临时 Git 仓库与真实临时 SQLite 数据库，并以本地假
 `ssh`／`scp`／`systemctl`／`curl`／`go`／`npm` 运行，不联网、不接触真实目标、不加载模型；
-临时目录全部落在测试自己的 `TMPDIR` 下。覆盖：钩子阶段／分支／删除过滤、继承 Git 环境的
-清理、未提交文件不进入归档、全量 Go 失败不替换当前版本、真实测试输出写入私有日志、
+临时目录全部落在测试自己的 `TMPDIR` 下。覆盖：旧钩子不再触发构建或部署、未提交文件不进入归档、全量 Go 失败不替换当前版本、真实测试输出写入私有日志、
 真实 200 与资源类型／前端 SHA 核对、SPA 回退伪装被拒绝、前端未嵌入完整 SHA 时构建阶段
 失败、远端核对不可用参数绕过、SQLite 一致备份与完整性校验、schema 未变化时才回退、
 schema 变化时不自动回退并保留现场、`deactivating` 过程中进程仍存活时不得继续或备份、

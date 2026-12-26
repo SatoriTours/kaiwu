@@ -12,8 +12,9 @@ import (
 // the atomic admission that charges the shared budget, appends a system round
 // and hands the job to the agent port exactly once.
 type repairRecord struct {
-	Repair DeliveryRepair
-	Prompt string
+	Repair          DeliveryRepair
+	DeliveryVersion uint64
+	Prompt          string
 }
 
 // Keeps the repair instruction inside one bounded prompt and leaves room for
@@ -120,7 +121,7 @@ func (s *Store) PrepareDeliveryRepair(deliveryID string, expectedVersion uint64,
 	// Same failure fingerprint on an unchanged candidate is a loop, not a
 	// repair: stop here instead of burning budget on identical work.
 	for _, r := range repairs {
-		if r.FailureFingerprint == failureFingerprint && r.FailedSHA == d.CandidateSHA {
+		if r.FailureFingerprint == failureFingerprint && r.FailedSHA == failedSHA {
 			return DeliveryRepair{}, Conflict("相同失败指纹且无新变更，停止自动修复")
 		}
 	}
@@ -141,7 +142,7 @@ func (s *Store) PrepareDeliveryRepair(deliveryID string, expectedVersion uint64,
 		return DeliveryRepair{}, Missing()
 	}
 	repair := DeliveryRepair{ID: id(), DeliveryID: d.ID, FailureFingerprint: failureFingerprint, FailedSHA: failedSHA, Stage: stage, Phase: "prepared", MessageID: id(), Number: number, Profile: roundProfile(c)}
-	record := repairRecord{Repair: repair, Prompt: repairPrompt(d, repair, summary)}
+	record := repairRecord{DeliveryVersion: d.Version, Repair: repair, Prompt: repairPrompt(d, repair, summary)}
 	body, e := json.Marshal(record)
 	if e != nil {
 		return DeliveryRepair{}, e
@@ -155,6 +156,22 @@ func (s *Store) PrepareDeliveryRepair(deliveryID string, expectedVersion uint64,
 	}
 	repair.Prompt = record.Prompt
 	return repair, nil
+}
+
+// A prepared job cannot outlive a pause, cancellation, or policy change.
+// Check again under Store.mu at both admission and dispatch.
+func (s *Store) checkRepairGrant(d Delivery, version uint64) error {
+	if version == 0 || d.Version != version || !DeliveryActive(d.Phase) || d.Phase == "paused" || d.Phase == "needs_check" {
+		return Conflict("修复授权或交付阶段已变化")
+	}
+	current, err := s.deliveryPolicyLocked(d.ProjectID)
+	if err != nil {
+		return err
+	}
+	if !current.Enabled || !current.RevokedAt.IsZero() || current.Version != d.Policy.Version || ProtectedDeliveryFingerprint(current) != ProtectedDeliveryFingerprint(d.Policy) {
+		return Conflict("项目交付授权已变化")
+	}
+	return nil
 }
 
 // ClaimDeliveryRepair is the single-use admission for a prepared repair job:
@@ -176,6 +193,9 @@ func (s *Store) ClaimDeliveryRepair(jobID string) (DeliveryRepair, bool, error) 
 	}
 	d, err := s.deliveryLocked(record.Repair.DeliveryID)
 	if err != nil {
+		return DeliveryRepair{}, false, err
+	}
+	if err := s.checkRepairGrant(d, record.DeliveryVersion); err != nil {
 		return DeliveryRepair{}, false, err
 	}
 	if d.RepairsUsed >= d.RepairsLimit {
@@ -214,6 +234,7 @@ func (s *Store) ClaimDeliveryRepair(jobID string) (DeliveryRepair, bool, error) 
 		r.Profile = profile
 	})
 	claim := record
+	claim.DeliveryVersion = d2.Version
 	claim.Repair.Phase = "claimed"
 	claim.Repair.Profile = profile
 	body, e := json.Marshal(claim)
@@ -259,6 +280,13 @@ func (s *Store) MarkRepairDispatching(jobID string) error {
 	}
 	if claims.Repair.Phase != "claimed" {
 		return Conflict("修复任务状态已变化，不能重复派发")
+	}
+	d, err := s.deliveryLocked(claims.Repair.DeliveryID)
+	if err != nil {
+		return err
+	}
+	if err := s.checkRepairGrant(d, claims.DeliveryVersion); err != nil {
+		return err
 	}
 	claims.Repair.Phase = "dispatching"
 	body, err := json.Marshal(claims)

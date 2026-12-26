@@ -2,14 +2,10 @@
 # Kaiwu local deployment entry point.
 #
 #   scripts/deploy.sh [--deploy] [--config FILE] [--repo DIR]
-#   scripts/deploy.sh --hook <phase> --config FILE --repo DIR   (Git hook only)
 #   scripts/deploy.sh --status [--config FILE] [--repo DIR]
+#   scripts/deploy.sh --actions-build   (GitHub Actions only, no target access)
 #
-# The pipeline only ever deploys a committed branch revision: it archives that
-# exact revision, runs the full local test suite in the archive, builds the
-# binary with an embedded revision and asks the target to activate it. A failed
-# candidate never replaces the running release; the target records the failed
-# attempt instead.
+# A local deployment only consumes a verified successful main build.
 set -euo pipefail
 # Logs and build/verification scratch stay private.
 umask 077
@@ -26,8 +22,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
 # shellcheck source=lib/common.sh
 . "$SCRIPT_DIR/lib/common.sh"
 
-# The Git reference-transaction hook fires for every repository, so a browser
-# suite in one lifecycle can exhaust the product's eight resident sessions. The
+# One browser lifecycle can exhaust the product's eight resident sessions. The
 # documented regression splits it into two independent fresh service
 # lifecycles: preview/history cases first, then the remaining scenarios. Each
 # process keeps the product's eight-resident-session limit; no test is skipped.
@@ -41,7 +36,6 @@ BUILDINFO_PKG='github.com/SatoriTours/kaiwu/server/internal/buildinfo'
 DEFAULT_BROWSER_PORTS='17331 17332 17441'
 
 mode=deploy
-hook_phase=""
 repo=""
 config=""
 usage() {
@@ -49,19 +43,21 @@ usage() {
 用法：
   scripts/deploy.sh [--config 文件] [--repo 仓库]
   scripts/deploy.sh --status [--config 文件] [--repo 仓库]
-  scripts/deploy.sh --hook <prepared|committed|aborted> --config 文件 --repo 仓库
+  scripts/deploy.sh --actions-build （仅供 GitHub Actions 构建）
 
-只在显式本地配置存在时工作；不读取全局 Git 配置，不提交、合并或推送。
+部署须有本地配置和已登录的 gh，不提交、合并或推送。
 EOF
 }
 
 while [ $# -gt 0 ]; do
 	case $1 in
 	--hook)
-		[ $# -ge 2 ] || kaiwu_die "--hook 需要事务阶段参数"
-		mode=hook
-		hook_phase=$2
-		shift 2
+		# Retired hooks may still be installed on older clones.
+		exit 0
+		;;
+	--actions-build)
+		mode=actions
+		shift
 		;;
 	--deploy)
 		mode=deploy
@@ -204,36 +200,14 @@ kaiwu_read_config() {
 	export DEPLOY_BROWSER_PORT_LIST
 }
 
-kaiwu_read_config "$config"
-
-# kaiwu_select_ref reads the reference-transaction lines and returns the new
-# value of the configured branch only for a committed, non-deletion update.
-kaiwu_select_ref() {
-	local phase=$1 old new ref
-	if [ "$phase" != committed ]; then
-		kaiwu_log "跳过：事务阶段为 $phase"
-		return 1
-	fi
-	while read -r old new ref; do
-		[ "$ref" = "refs/heads/$DEPLOY_BRANCH" ] || continue
-		if kaiwu_all_zero "$new"; then
-			kaiwu_log "跳过：$DEPLOY_BRANCH 被删除"
-			return 1
-		fi
-		selected_sha=$new
-		return 0
-	done
-	kaiwu_log "跳过：本次更新不涉及 refs/heads/$DEPLOY_BRANCH"
-	return 1
-}
-
-selected_sha=""
-if [ "$mode" = hook ]; then
-	if ! kaiwu_select_ref "$hook_phase"; then
-		exit 0
-	fi
-	sha=$selected_sha
+if [ "$mode" = actions ]; then
+	[ "${GITHUB_ACTIONS:-}" = true ] || kaiwu_die "构建仅供 GitHub Actions 调用"
+	sha=$(gitq -C "$repo" rev-parse --verify HEAD)
+	[ "$sha" = "${GITHUB_SHA:-}" ] || kaiwu_die "签出修订号与工作流不一致"
+	DEPLOY_CHROMIUM=${CHROMIUM_BIN:-}
+	DEPLOY_BROWSER_PORT_LIST=$DEFAULT_BROWSER_PORTS
 else
+	kaiwu_read_config "$config"
 	sha=$(gitq -C "$repo" rev-parse --verify "refs/heads/$DEPLOY_BRANCH^{commit}") ||
 		kaiwu_die "无法解析 refs/heads/$DEPLOY_BRANCH"
 fi
@@ -278,6 +252,7 @@ scp_upload() { # local remote-suffix
 
 pipeline_fail() { # reason
 	kaiwu_log "候选未通过：$1"
+	[ "$mode" != actions ] || exit 1
 	remote_run mark failed "$sha" >/dev/null 2>&1 || kaiwu_log "目标不可达，未能记录失败状态"
 	exit 1
 }
@@ -293,6 +268,9 @@ run_step() { # workdir label command...
 		return 0
 	fi
 	kaiwu_log "失败：$label（完整输出见 $STEP_LOG）"
+	if [ "$mode" = actions ]; then
+		grep -E -A 5 '(^--- FAIL:|^FAIL[[:space:]]|^panic:|^Error:|^  [0-9]+\)|error TS[0-9]+:)' "$STEP_LOG" | tail -n 100 | sed 's/^/    /' >&2 || true
+	fi
 	tail -n 40 "$STEP_LOG" 2>/dev/null | sed 's/^/    /' >&2 || true
 	return 1
 }
@@ -469,23 +447,18 @@ scan_build_assets() { # archive root
 	return 0
 }
 
-# deploy_sha runs the whole pipeline for one committed revision.
-deploy_sha() {
-	sha=$1
-	local summary built_at ref_now ldflags out
+prepare_work() {
 	work=$(mktemp -d "${TMPDIR:-/tmp}/kaiwu-deploy.XXXXXX")
-	trap 'rm -rf "$work"' EXIT INT TERM
+	trap 'rm -rf "$work"' EXIT
+	trap 'exit 1' INT TERM
 	mkdir -p "$work/src" "$work/out"
-
 	kaiwu_log "候选：$sha"
-	kaiwu_log "目标：$DEPLOY_SSH_HOST:$DEPLOY_REMOTE_BASE（服务 $DEPLOY_SERVICE_NAME）"
-	remote_run prepare >/dev/null || kaiwu_die "无法连接部署目标：未开始测试，当前版本不变"
-	remote_run mark testing "$sha" >/dev/null || kaiwu_die "无法记录测试状态：当前版本不变"
+}
 
+build_archive() {
+	local summary built_at ldflags
 	browser_prepare || pipeline_fail "浏览器检查不可执行"
 
-	ref_now=$(gitq -C "$repo" rev-parse --verify "refs/heads/$DEPLOY_BRANCH^{commit}")
-	[ "$ref_now" = "$sha" ] || pipeline_fail "主分支已前进到 $ref_now"
 	gitq -C "$repo" archive --format=tar "$sha" | tar -x -C "$work/src" || pipeline_fail "Git 归档失败"
 	summary=$(kaiwu_clean_summary "$(gitq -C "$repo" log -1 --format=%s "$sha")")
 	built_at=$(kaiwu_now)
@@ -497,7 +470,6 @@ deploy_sha() {
 	run_step "$work/src" "npm ci (apps/web)" npm --prefix apps/web ci || pipeline_fail "npm ci"
 	run_step "$work/src" "前端单元测试" npm --prefix apps/web test || pipeline_fail "前端单元测试"
 
-	remote_run mark building "$sha" >/dev/null || pipeline_fail "无法记录构建状态"
 	# The browser fixtures and the packaged server both serve the page built here,
 	# so the front-end build must come before any browser suite: a clean archive
 	# has no webui assets and the page would otherwise answer 503.
@@ -544,17 +516,33 @@ deploy_sha() {
 	printf '%s  %s\n' "$(sha256sum "$work/out/kaiwu-server.tgz" | cut -d' ' -f1)" "$sha.tgz" >"$work/out/kaiwu-server.tgz.sha256" ||
 		pipeline_fail "生成校验值失败"
 
+}
+
+deploy_sha() {
+	local ref_now out
+	prepare_work
+	. "$SCRIPT_DIR/lib/actions.sh"
+	download_candidate
+	kaiwu_log "目标：$DEPLOY_SSH_HOST:$DEPLOY_REMOTE_BASE（服务 $DEPLOY_SERVICE_NAME）"
+	remote_run prepare >/dev/null || kaiwu_die "无法连接部署目标，当前版本不变"
 	ref_now=$(gitq -C "$repo" rev-parse --verify "refs/heads/$DEPLOY_BRANCH^{commit}")
 	[ "$ref_now" = "$sha" ] || pipeline_fail "切换前主分支已前进到 $ref_now"
 	remote_run mark deploying "$sha" >/dev/null || pipeline_fail "无法记录部署状态"
 	scp_upload "$work/out/kaiwu-server.tgz" "incoming/$sha.tgz" || pipeline_fail "上传候选包失败"
 	scp_upload "$work/out/kaiwu-server.tgz.sha256" "incoming/$sha.sha256" || pipeline_fail "上传校验值失败"
+	verify_candidate || pipeline_fail "切换前 Actions 候选已变化"
 	out=$(remote_run apply "$sha") || pipeline_fail "远端启用或实际入口核对失败"
 	kaiwu_log "部署成功：$out"
 	kaiwu_log "最近部署记录位于目标 $DEPLOY_DATA_DIR/deployment-status.json"
 }
 
 case $mode in
+actions)
+	prepare_work
+	build_archive
+	mkdir -p "$repo/out"
+	cp "$work/out/kaiwu-server.tgz" "$repo/out/kaiwu-server-linux-amd64.tgz"
+	;;
 status)
 	remote_run status || kaiwu_die "无法读取部署状态"
 	;;
@@ -564,6 +552,6 @@ status)
 	if ! flock -w "$DEPLOY_LOCK_TIMEOUT" 9; then
 		kaiwu_die "已有部署在进行，未在 ${DEPLOY_LOCK_TIMEOUT}s 内获得锁"
 	fi
-	deploy_sha "$sha"
+	deploy_sha
 	;;
 esac

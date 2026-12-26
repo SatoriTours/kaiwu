@@ -72,6 +72,8 @@ type fakeAgentPort struct {
 	refuseLease bool
 }
 
+func (f *fakeAgentPort) ReserveDeliverySession(string) (func(), bool) { return func() {}, true }
+
 func (f *fakeAgentPort) Send(conversationID, messageID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -222,16 +224,17 @@ func (r *remoteState) pushAt(k int) string {
 // ciState mirrors GitHub Actions: one newest run per workflow query, whose
 // SHA always follows the delivery's frozen candidate.
 type ciState struct {
-	mu        sync.Mutex
-	otherSHA  bool   // serve a run row of a different SHA (wrong run)
-	failure   bool   // run completes with conclusion failure
-	inFlight  bool   // run stays in progress (never completes)
-	missing   bool   // no run at all (waiting, no record)
-	cancelled bool   // run completes with conclusion cancelled
-	jobFailed bool   // jobs endpoint serves a failed job (6001)
-	logBody   string // served at /repos/owner/repo/actions/jobs/6001/logs
-	mainFail  bool   // the main-branch gate run completes with failure
-	seen      []string
+	mu               sync.Mutex
+	otherSHA         bool   // serve a run row of a different SHA (wrong run)
+	failure          bool   // run completes with conclusion failure
+	inFlight         bool   // run stays in progress (never completes)
+	missing          bool   // no run at all (waiting, no record)
+	cancelled        bool   // run completes with conclusion cancelled
+	jobFailed        bool   // jobs endpoint serves a failed job (6001)
+	logBody          string // served at /repos/owner/repo/actions/jobs/6001/logs
+	mainFail         bool   // the main-branch gate run completes with failure
+	seen             []string
+	taskSHA, mainSHA string
 }
 
 func (c *ciState) queries() []string {
@@ -314,6 +317,7 @@ func (c *ciState) runsPage(store *workbench.Store, taskID string, req *http.Requ
 	query := req.URL.Query()
 	headSHA := query.Get("head_sha")
 	branch := query.Get("branch")
+	workflowID := strings.Split(req.URL.Path, "/")[6]
 	if branch == "main" {
 		// The main gate counts only runs of the exact integrated main SHA.
 		if headSHA == "" {
@@ -326,9 +330,12 @@ func (c *ciState) runsPage(store *workbench.Store, taskID string, req *http.Requ
 		if inFlight {
 			status, conclusion = "in_progress", ""
 		}
-		row := fmt.Sprintf(`{"id":901,"run_attempt":1,"head_branch":%q,"head_sha":%q,"event":"push",`+
+		c.mu.Lock()
+		c.mainSHA = headSHA
+		c.mu.Unlock()
+		row := fmt.Sprintf(`{"id":901,"workflow_id":%s,"run_attempt":1,"head_branch":%q,"head_sha":%q,"event":"push",`+
 			`"status":%q,"conclusion":%q,"created_at":"2026-10-17T12:30:00Z",`+
-			`"html_url":"https://github.com/owner/repo/actions/runs/901"}`, branch, headSHA, status, conclusion)
+			`"html_url":"https://github.com/owner/repo/actions/runs/901"}`, workflowID, branch, headSHA, status, conclusion)
 		return respond(200, nil, `{"total_count":1,"workflow_runs":[`+row+`]}`)
 	}
 	// The gate always observes the cycle the task map projects right now:
@@ -355,15 +362,22 @@ func (c *ciState) runsPage(store *workbench.Store, taskID string, req *http.Requ
 	if inFlight {
 		status, conclusion = "in_progress", ""
 	}
-	row := fmt.Sprintf(`{"id":900,"run_attempt":1,"head_branch":%q,"head_sha":%q,"event":"push",`+
+	c.mu.Lock()
+	c.taskSHA = sha
+	c.mu.Unlock()
+	row := fmt.Sprintf(`{"id":900,"workflow_id":%s,"run_attempt":1,"head_branch":%q,"head_sha":%q,"event":"push",`+
 		`"status":%q,"conclusion":%q,"created_at":"2026-10-17T12:30:00Z",`+
-		`"html_url":"https://github.com/owner/repo/actions/runs/900"}`, branch, sha, status, conclusion)
+		`"html_url":"https://github.com/owner/repo/actions/runs/900"}`, workflowID, branch, sha, status, conclusion)
 	return respond(200, nil, `{"total_count":1,"workflow_runs":[`+row+`]}`)
 }
 
 func (c *ciState) jobsBody(runID string) string {
 	c.mu.Lock()
 	taskFailed, mainFail, jobFailed := c.failure, c.mainFail, c.jobFailed
+	sha := c.taskSHA
+	if runID == "901" {
+		sha = c.mainSHA
+	}
 	c.mu.Unlock()
 	// A task run can only fail when the task gate fails; the main run only
 	// when the main gate fails. Serving a failed job to a passing gate would
@@ -372,14 +386,11 @@ func (c *ciState) jobsBody(runID string) string {
 	if runID == "901" {
 		failed = mainFail
 	}
+	id, conclusion := 5001, "success"
 	if failed && jobFailed {
-		return `{"total_count":1,"jobs":[` +
-			`{"id":6001,"run_id":900,"run_attempt":1,"name":"test","status":"completed",` +
-			`"conclusion":"failure","html_url":"https://github.com/owner/repo/actions/runs/900/job/6001"}]}`
+		id, conclusion = 6001, "failure"
 	}
-	return `{"total_count":1,"jobs":[` +
-		`{"id":5001,"run_id":900,"run_attempt":1,"name":"test","status":"completed",` +
-		`"conclusion":"success","html_url":"https://github.com/owner/repo/actions/runs/900/job/5001"}]}`
+	return fmt.Sprintf(`{"total_count":1,"jobs":[{"id":%d,"run_id":%s,"head_sha":%q,"run_attempt":1,"name":"test","status":"completed","conclusion":%q,"html_url":"https://github.com/owner/repo/actions/runs/%s/job/%d"}]}`, id, runID, sha, conclusion, runID, id)
 }
 
 func runIDFromPath(path string) string {

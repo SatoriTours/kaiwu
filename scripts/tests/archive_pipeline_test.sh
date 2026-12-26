@@ -39,6 +39,18 @@ REAL_GOCACHE=$(go env GOCACHE)
 REAL_GOMODCACHE=$(go env GOMODCACHE)
 
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/kaiwu-archive-e2e.XXXXXX")
+# Compose the real archive gate and remote activation in an isolated fixture.
+# The production downloader is tested separately with a fake gh.
+cp -R "$SCRIPTS_DIR" "$ROOT/scripts" || exit 1
+SCRIPTS_DIR=$ROOT/scripts
+cat >"$SCRIPTS_DIR/lib/actions.sh" <<'SH'
+download_candidate() {
+	remote_run prepare >/dev/null || kaiwu_die "测试目标不可达"
+	remote_run mark testing "$sha" >/dev/null || kaiwu_die "测试状态不可写"
+	build_archive
+}
+verify_candidate() { return 0; }
+SH
 export HOME=$ROOT/home
 export XDG_CONFIG_HOME=$ROOT/home/.config
 export TMPDIR=$ROOT/tmp

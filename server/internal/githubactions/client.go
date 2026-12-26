@@ -73,6 +73,7 @@ func (e *APIError) Unwrap() error { return e.err }
 
 type cacheEntry struct {
 	etag string
+	link string
 	body []byte
 }
 
@@ -130,7 +131,9 @@ func (c *Client) fetch(ctx context.Context, credentialRef, path string, query ur
 	if e != nil {
 		return nil, e
 	}
-	resp.truncated = false
+	if resp.truncated {
+		return nil, &APIError{State: StateBlocked, Code: "response_too_large"}
+	}
 	return resp, nil
 }
 
@@ -155,15 +158,14 @@ func (c *Client) fetchBounded(ctx context.Context, credentialRef, path string, q
 	req.Header.Set("X-GitHub-Api-Version", c.apiVersion)
 	req.Header.Set("Authorization", "Bearer "+token)
 
-	key := path + "?" + query.Encode()
+	key := credentialRef + "\x00" + path + "?" + query.Encode()
 	c.mu.Lock()
 	entry, cached := c.cache[key]
 	if len(c.cache) > 128 {
 		c.cache = map[string]cacheEntry{}
 	}
 	c.mu.Unlock()
-	cacheable := limit > LogReadLimit // only JSON endpoints use ETags
-	if conditional && cached && cacheable {
+	if conditional && cached {
 		req.Header.Set("If-None-Match", entry.etag)
 	}
 	resp, err := c.http.Do(req)
@@ -173,6 +175,10 @@ func (c *Client) fetchBounded(ctx context.Context, credentialRef, path string, q
 	defer resp.Body.Close()
 
 	if conditional && cached && resp.StatusCode == http.StatusNotModified {
+		// A revalidated page still needs its original pagination metadata.
+		if resp.Header.Get("Link") == "" && entry.link != "" {
+			resp.Header.Set("Link", entry.link)
+		}
 		return &apiResponse{status: http.StatusOK, header: resp.Header, content: entry.body, notModified: true}, nil
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -187,9 +193,13 @@ func (c *Client) fetchBounded(ctx context.Context, credentialRef, path string, q
 	if truncated {
 		content = content[:limit]
 	}
-	if cacheable {
+	if conditional {
 		c.mu.Lock()
-		c.cache[key] = cacheEntry{etag: resp.Header.Get("ETag"), body: content}
+		if tag := resp.Header.Get("ETag"); tag != "" && !truncated {
+			c.cache[key] = cacheEntry{etag: tag, link: resp.Header.Get("Link"), body: content}
+		} else {
+			delete(c.cache, key)
+		}
 		c.mu.Unlock()
 	}
 	return &apiResponse{status: resp.StatusCode, header: resp.Header, content: content, truncated: truncated}, nil
@@ -241,15 +251,15 @@ func parsePage(header http.Header) page {
 		start := strings.Index(part, "<")
 		end := strings.Index(part, ">")
 		if start < 0 || end < start {
-			continue
+			return page{next: -1}
 		}
 		u, e := url.Parse(strings.TrimSpace(part[start+1 : end]))
 		if e != nil {
-			continue
+			return page{next: -1}
 		}
 		n, e := strconv.Atoi(u.Query().Get("page"))
-		if e != nil {
-			continue
+		if e != nil || n < 1 {
+			return page{next: -1}
 		}
 		return page{next: n}
 	}

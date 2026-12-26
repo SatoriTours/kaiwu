@@ -30,11 +30,13 @@ var (
 // CheckEvidence is the durable local check record. Fingerprint/Tree bind the
 // evidence to one exact workspace state; a later commit must match both.
 type CheckEvidence struct {
-	Fingerprint string
-	Tree        string
-	Summary     string
-	Passed      bool
-	Truncated   bool
+	unclassified bool
+	HEAD         string
+	Fingerprint  string
+	Tree         string
+	Summary      string
+	Passed       bool
+	Truncated    bool
 }
 
 // checkEnv is the whitelist baseline for check children: no credential, Git
@@ -189,6 +191,7 @@ func RunChecks(ctx context.Context, x workbench.Execution, checks []workbench.De
 	}
 	summary := &bytes.Buffer{}
 	passed, truncated := true, false
+	repairable := true
 	for _, check := range checks {
 		if e = validateCheck(check); e != nil {
 			return ev, e
@@ -206,6 +209,10 @@ func RunChecks(ctx context.Context, x workbench.Execution, checks []workbench.De
 		}
 		if err != nil {
 			passed = false
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() <= 0 || !sourceDiagnostic.MatchString(out) {
+				repairable = false
+			}
 			appendSummary(summary, "检查 %s 失败:%v\n%s", check.ID, err, out)
 		} else {
 			appendSummary(summary, "检查 %s 通过:%s", check.ID, out)
@@ -216,6 +223,7 @@ func RunChecks(ctx context.Context, x workbench.Execution, checks []workbench.De
 		return ev, fmt.Errorf("候选快照不可读: %w", e)
 	}
 	if after.Fingerprint != before.Fingerprint {
+		repairable = false
 		passed = false
 		appendSummary(summary, "候选内容在检查期间变化，本地证据失效")
 	}
@@ -223,6 +231,7 @@ func RunChecks(ctx context.Context, x workbench.Execution, checks []workbench.De
 		passed = false
 		appendSummary(summary, "检查输出超过上限，证据不完整")
 	}
-	ev = CheckEvidence{Fingerprint: after.Fingerprint, Tree: after.Tree, Summary: clampSummary(summary), Passed: passed, Truncated: truncated}
+	ev = CheckEvidence{HEAD: after.HEAD, Fingerprint: after.Fingerprint, Tree: after.Tree, Summary: clampSummary(summary), Passed: passed, Truncated: truncated}
+	ev.unclassified = !repairable || summary.Len() > checkSummaryCap
 	return ev, nil
 }
