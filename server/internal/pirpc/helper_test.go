@@ -156,8 +156,8 @@ func runRPCHelper(scenario string) {
 			time.Sleep(time.Hour)
 			return
 		case "fixture_stdin_eof":
-			_ = encoder.Encode(r)
 			_ = os.Stdin.Close()
+			_ = encoder.Encode(r)
 			time.Sleep(time.Hour)
 			return
 		case "fixture_last0", "fixture_last7":

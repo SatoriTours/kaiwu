@@ -32,6 +32,12 @@ func TestClientStderrFloodAndEarlyEOF(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The stdout reply does not synchronize the independent stderr reader.
+	select {
+	case <-c.stderrDone:
+	case <-callContext(t).Done():
+		t.Fatal("stderr reader did not finish after EOF")
+	}
 	tail := c.Diagnostics()
 	if len(tail) != 65536 || !bytes.HasSuffix(tail, []byte("synthetic-secret")) {
 		t.Fatal("tail not bounded/consumed")
